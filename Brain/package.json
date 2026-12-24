@@ -1,0 +1,17 @@
+{
+  "name": "lifehub-brain",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The logic inside the LifeHub iPhone app. Built into one file that the app and its widgets run on the phone.",
+  "scripts": {
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "build": "esbuild src/brain.ts --bundle --format=iife --global-name=LifeHub --target=safari17 --charset=utf8 --minify-syntax --outfile=../Shared/brain.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
