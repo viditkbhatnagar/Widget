@@ -7,8 +7,8 @@ if [ -z "$PHONE" ]; then
   xcrun devicectl list devices -q --json-output "$TMP/devices.json" >/dev/null
   PHONE=$(python3 -c 'import json,sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    h = d.get("hardwareProperties", {})
-    if h.get("deviceType") == "iPhone" and h.get("reality") == "physical" and d.get("connectionProperties", {}).get("pairingState") == "paired":
+    h, c = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
+    if h.get("deviceType") == "iPhone" and h.get("reality") == "physical" and c.get("pairingState") == "paired" and c.get("tunnelState") != "unavailable":
         print(h["udid"]); break' "$TMP/devices.json")
 fi
 [ -z "$PHONE" ] && { echo "Connect your iPhone to this Mac and unlock it, then run this again."; exit 1; }
@@ -28,4 +28,5 @@ fi
 
 xcodebuild -project LifeHub.xcodeproj -scheme LifeHub -configuration Release \
   -destination "id=$PHONE" -derivedDataPath /tmp/LifeHubDevice -allowProvisioningUpdates -quiet build || exit 1
-xcrun devicectl device install app --device "$PHONE" /tmp/LifeHubDevice/Build/Products/Release-iphoneos/LifeHub.app
+xcrun devicectl device install app --device "$PHONE" /tmp/LifeHubDevice/Build/Products/Release-iphoneos/LifeHub.app || exit 1
+echo "LifeHub is on your iPhone."
