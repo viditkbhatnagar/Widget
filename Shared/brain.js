@@ -20,100 +20,122 @@ var LifeHub = (() => {
   __export(brain_exports, {
     action: () => action,
     holdings: () => holdings,
+    knowsMeal: () => knowsMeal,
     message: () => message,
     notification: () => notification,
     prices: () => prices,
     sample: () => sample,
     screen: () => screen,
-    screens: () => screens,
+    timeline: () => timeline,
+    turns: () => turns,
     wanted: () => wanted
   });
 
   // src/food.ts
   var FOODS = [
+    // Dishes that already include whatever is named before them, such as "paneer roll"
+    [/(?:[a-z]+ )*(?:rolls?|wraps?|frankies?)\b/, 380, 14],
+    [/(?:[a-z]+ )*shawarmas?\b/, 480, 24],
+    [/(?:[a-z]+ )*sandwich(?:es)?\b/, 300, 11],
+    [/(?:[a-z]+ )*burgers?\b/, 480, 20],
+    [/(?:[a-z]+ )*pizzas?\b/, 285, 12],
+    [/(?:[a-z]+ )*pasta\b/, 420, 13],
+    [/(?:[a-z]+ )*(?:noodles|maggi|chow ?mein)\b/, 380, 9],
+    [/(?:[a-z]+ )*salads?\b/, 150, 5],
+    [/(?:[a-z]+ )*soups?\b/, 120, 5],
+    [/(?:[a-z]+ )*momos?\b/, 45, 2],
+    [/(?:[a-z]+ )*thali\b/, 800, 25],
+    [/chicken biryani|mutton biryani/, 560, 26],
+    [/(?:[a-z]+ )*biryani/, 450, 12],
+    [/(?:[a-z]+ )*(?:pulao|fried rice)/, 350, 8],
+    [/khichdi/, 280, 9],
+    [/curd rice/, 270, 7],
     [/butter naan/, 310, 8],
     [/naan/, 260, 8],
-    [/(aloo|gobi|paneer|stuffed) paratha/, 300, 7],
+    [/(aloo|gobi|paneer|stuffed|methi) paratha/, 300, 7],
     [/paratha/, 230, 5],
-    [/\b(roti|chapati|phulka)s?\b/, 105, 3],
+    [/\b(roti|chapati|phulka)/, 105, 3],
     [/puri|poori/, 140, 2],
     [/kulcha/, 270, 7],
     [/masala dosa/, 340, 7],
     [/dosa/, 170, 4],
     [/idli/, 60, 2],
     [/vada pav/, 290, 6],
-    [/medu vada|\bvada\b/, 135, 4],
+    [/medu vada|\bvada/, 135, 4],
     [/uttapam/, 230, 6],
     [/upma/, 250, 6],
     [/poha/, 250, 5],
+    [/dhokla/, 160, 7],
     [/pav bhaji/, 420, 11],
     [/chole bhature/, 600, 15],
-    [/chicken biryani|mutton biryani/, 560, 26],
-    [/biryani/, 450, 12],
-    [/pulao|fried rice/, 350, 8],
-    [/khichdi/, 280, 9],
-    [/curd rice/, 270, 7],
-    [/\brice\b/, 205, 4],
+    [/\b(rice|chawal)\b/, 205, 4],
     [/dal makhani/, 280, 11],
     [/\b(dal|daal|sambar)\b/, 180, 9],
+    [/kadhi/, 150, 5],
     [/rajma|chole|chana/, 260, 12],
     [/paneer (butter masala|tikka masala|makhani)|shahi paneer/, 400, 14],
+    [/paneer (tikka|bhurji)/, 290, 18],
     [/palak paneer/, 280, 14],
     [/paneer/, 280, 17],
     [/butter chicken/, 440, 28],
-    [/chicken (curry|masala|tikka|breast)|grilled chicken/, 290, 32],
+    [/chicken (curry|masala|tikka|breast)|(grilled|tandoori) chicken/, 290, 32],
     [/\bchicken\b/, 280, 28],
-    [/fish/, 230, 25],
-    [/mutton/, 340, 26],
-    [/\b(omelette|omelet)\b/, 190, 13],
+    [/fish( curry| fry)?/, 230, 25],
+    [/mutton( curry)?/, 340, 26],
+    [/kebabs?/, 250, 18],
+    [/egg curry/, 240, 14],
+    [/egg bhurji/, 220, 14],
+    [/\b(omelette|omelet)/, 190, 13],
     [/\beggs?\b/, 75, 6],
-    [/sabzi|sabji|bhindi|aloo|gobi|mixed veg/, 140, 4],
+    [/(mixed veg|bhindi|aloo|gobi)? ?(sabzi|sabji)|mixed veg|bhindi|aloo( gobi)?|gobi/, 140, 4],
     [/raita/, 90, 4],
     [/\b(curd|dahi|yog(h)?urt)\b/, 100, 6],
     [/buttermilk|chaas/, 45, 2],
     [/lassi/, 220, 7],
     [/samosa/, 260, 4],
-    [/momos?/, 45, 2],
-    [/noodles|maggi|chow ?mein/, 380, 9],
-    [/pasta/, 420, 13],
-    [/pizza/, 285, 12],
-    [/burger/, 480, 20],
-    [/sandwich/, 300, 11],
-    [/wrap|\broll\b|frankie/, 380, 14],
     [/fries/, 320, 4],
-    [/salad/, 150, 5],
-    [/soup/, 120, 5],
+    [/papad/, 45, 3],
+    [/chutney/, 40, 1],
+    [/pickle|achar/, 20, 0],
+    [/sprouts/, 120, 9],
     [/oats|porridge/, 220, 8],
     [/cornflakes|cereal|muesli/, 240, 7],
-    [/toast|bread/, 80, 3],
+    [/peanut butter/, 95, 4],
+    [/(brown |multigrain )?(toast|bread)/, 80, 3],
     [/protein shake|whey/, 150, 25],
     [/smoothie/, 230, 7],
     [/banana/, 105, 1],
     [/apple/, 95, 0],
     [/mango/, 150, 1],
     [/\bfruits?\b/, 100, 1],
-    [/almonds|nuts|cashew/, 165, 6],
+    [/almonds|nuts|cashews?|peanuts/, 165, 6],
     [/biscuits?|cookies?/, 60, 1],
     [/chocolate/, 210, 3],
     [/ice ?cream|kulfi/, 210, 4],
-    [/gulab jamun|rasgulla|jalebi|sweet/, 150, 2],
+    [/kheer/, 230, 6],
+    [/gulab jamun|rasgulla|jalebi|la(d)?doo|barfi|sweet/, 150, 2],
     [/cake|pastry/, 320, 4],
-    [/\b(chai|tea)\b/, 80, 2],
+    [/black (coffee|tea)|green tea|lemon tea/, 5, 0],
+    [/(masala )?\b(chai|tea)\b/, 80, 2],
     [/cappuccino|latte/, 140, 8],
     [/coffee/, 60, 2],
     [/\bmilk\b/, 150, 8],
     [/juice/, 120, 1],
-    [/coke|pepsi|cola|soft drink/, 140, 0]
-  ], WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5, couple: 2 };
+    [/coconut water/, 45, 0],
+    [/nimbu pani|lemonade/, 60, 0],
+    [/\b(diet|zero) (coke|pepsi)|(coke|pepsi) zero/, 1, 0],
+    [/coke|pepsi|cola|soft drink/, 140, 0],
+    [/butter|ghee/, 60, 0]
+  ], WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, half: 0.5, couple: 2 }, FILLER = /\b(?:\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|half|couple|of|the|some|my|had|ate|for|and|with|plus|extra|small|medium|large|big|full|plain|fresh|hot|cold|homemade|home|made|veg|cup|cups|glass|glasses|bowls?|plates?|katoris?|pieces?|pcs?|slices?|servings?|breakfast|lunch|dinner|snacks?|today|[a-z]{1,2})\b|[^a-z ]/g;
   function estimateFood(what) {
-    let kcal = 0, protein = 0, known = !1;
+    let kcal = 0, protein = 0, known = !1, complete = !0;
     for (let part of what.toLowerCase().split(/,|\band\b|\bwith\b|\+|&/)) {
-      let food = FOODS.find(([p]) => p.test(part));
-      if (!food) continue;
-      let amount = /\b(\d+(?:\.\d+)?)\b/.exec(part)?.[1], word2 = Object.keys(WORDS).find((w) => new RegExp(`\\b${w}\\b`).test(part)), times = Math.min(12, amount ? Number(amount) : word2 ? WORDS[word2] : 1);
-      kcal += food[1] * times, protein += food[2] * times, known = !0;
+      let amount = /\b(\d+(?:\.\d+)?)\b/.exec(part)?.[1], word2 = Object.keys(WORDS).find((w) => new RegExp(`\\b${w}\\b`).test(part)), times = Math.min(12, amount ? Number(amount) : word2 ? WORDS[word2] : 1), rest = part;
+      for (let food = FOODS.find(([p]) => p.test(rest)); food; food = FOODS.find(([p]) => p.test(rest)))
+        rest = rest.replace(food[0], " "), kcal += food[1] * times, protein += food[2] * times, known = !0, times = 1;
+      rest.replace(FILLER, " ").trim() && (complete = !1);
     }
-    return known ? { kcal: Math.round(kcal / 10) * 10, protein: Math.round(protein) } : null;
+    return known ? { kcal: Math.round(kcal / 10) * 10, protein: Math.round(protein), complete } : null;
   }
 
   // src/prices.ts
@@ -125,15 +147,15 @@ var LifeHub = (() => {
     return month ? `${m[3]}-${String(month).padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
   }
   function fundPrices(file, wanted2) {
-    let lines = file.split(/\r?\n/), header = lines[0].split(";").map((h) => h.trim().toLowerCase()), priceAt = header.findIndex((h) => h.startsWith("net asset value")), dayAt = header.indexOf("date"), isinAt = header.flatMap((h, i) => h.startsWith("isin") ? [i] : []);
-    if (priceAt < 0 || dayAt < 0 || !isinAt.length) return [];
+    let lines = file.split(/\r?\n/), header = lines[0].split(";").map((h) => h.trim().toLowerCase()), priceAt = header.findIndex((h) => h.startsWith("net asset value")), dayAt2 = header.indexOf("date"), isinAt = header.flatMap((h, i) => h.startsWith("isin") ? [i] : []);
+    if (priceAt < 0 || dayAt2 < 0 || !isinAt.length) return [];
     let found = [];
     for (let line of lines.slice(1)) {
       let cells = line.split(";");
       if (cells.length < header.length) continue;
       let isin = isinAt.map((i) => cells[i].trim()).find((c) => wanted2.has(c));
       if (!isin) continue;
-      let day = isoDay(cells[dayAt]), price = Number(cells[priceAt]);
+      let day = isoDay(cells[dayAt2]), price = Number(cells[priceAt]);
       day && price > 0 && found.push({ isin, day, price, previous: null });
     }
     return found;
@@ -169,18 +191,24 @@ var LifeHub = (() => {
     for (let p of f.formatToParts(minute)) parts[p.type] = Number(p.value);
     return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - minute;
   }
-  var offsets = /* @__PURE__ */ new Map();
+  var zone = "", offsets = /* @__PURE__ */ new Map();
   function offset(ms, tz) {
-    let day = Math.floor(ms / 864e5), id = `${tz}|${day}`, known = offsets.get(id);
+    tz !== zone && (offsets.clear(), zone = tz);
+    let day = Math.floor(ms / 864e5), known = offsets.get(day);
     if (known === void 0) {
       let start = exactOffset(day * 864e5, tz);
-      known = start === exactOffset((day + 1) * 864e5 - 6e4, tz) ? start : null, offsets.set(id, known);
+      known = start === exactOffset((day + 1) * 864e5 - 6e4, tz) ? start : null, offsets.set(day, known);
     }
     return known ?? exactOffset(ms, tz);
   }
+  var dayNames = /* @__PURE__ */ new Map();
+  function dayAt(ms, tz) {
+    let n = Math.floor((ms + offset(ms, tz)) / 864e5), name = dayNames.get(n);
+    return name || dayNames.set(n, name = new Date(n * 864e5).toISOString().slice(0, 10)), name;
+  }
   function local(ms, tz) {
     let d = new Date(ms + offset(ms, tz));
-    return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), minute: d.getUTCMinutes(), weekday: d.getUTCDay() };
+    return { day: dayAt(ms, tz), hour: d.getUTCHours(), minute: d.getUTCMinutes(), weekday: d.getUTCDay() };
   }
   function at(day, clock2, tz) {
     let wanted2 = Date.parse(`${day}T${clock2.padStart(5, "0")}:00Z`);
@@ -522,7 +550,7 @@ var LifeHub = (() => {
     };
   }
   function act(hub, a, now, tz) {
-    let done = (changes, said) => ({ hub: { ...hub, ...changes }, said, changed: !0 }), today = local(now, tz).day;
+    let done = (changes, said) => ({ hub: { ...hub, ...changes }, said, changed: !0 }), today = dayAt(now, tz);
     switch (a.do) {
       case "meal": {
         let guess = a.kcal == null ? estimateFood(a.what) : null, kcal = a.kcal ?? guess?.kcal ?? null, what = a.what.trim().replace(/^./, (c) => c.toUpperCase()).slice(0, 160);
@@ -625,9 +653,19 @@ var LifeHub = (() => {
     }
     return [...found.values()];
   }
+  var KEEP = 62 * 864e5;
   function tidy(hub, now, tz) {
-    let today = local(now, tz).day;
-    return { ...hub, payments: hub.payments.filter((p) => p.at > now - 400 * 864e5), meals: hub.meals.filter((m) => m.at > now - 90 * 864e5), tasks: hub.tasks.filter((t) => !t.doneAt || t.doneAt > now - 12 * 36e5), bills: hub.bills.filter((b) => b.dueOn >= addDays(today, -40)), trips: hub.trips.filter((t) => t.day >= addDays(today, -1)), replies: hub.replies.filter((r) => !r.auto || r.at > now - 2 * 864e5) };
+    let today = dayAt(now, tz), since = now - KEEP, oldDays = Object.entries(hub.health).filter(([day]) => day < dayAt(since, tz));
+    return { old: [...hub.payments.filter((p) => p.at <= since).map((payment) => ({ payment })), ...hub.meals.filter((m) => m.at <= since).map((meal) => ({ meal })), ...oldDays.map(([day, { steps, sleep, energy, exercise }]) => ({ health: { day, steps, sleep, energy, exercise } }))].map((row) => JSON.stringify(row)), hub: {
+      ...hub,
+      payments: hub.payments.filter((p) => p.at > since),
+      meals: hub.meals.filter((m) => m.at > since),
+      health: oldDays.length ? Object.fromEntries(Object.entries(hub.health).filter(([day]) => day >= dayAt(since, tz))) : hub.health,
+      tasks: hub.tasks.filter((t) => !t.doneAt || t.doneAt > now - 12 * 36e5),
+      bills: hub.bills.filter((b) => b.dueOn >= addDays(today, -40)),
+      trips: hub.trips.filter((t) => t.day >= addDays(today, -1)),
+      replies: hub.replies.filter((r) => !r.auto || r.at > now - 2 * 864e5)
+    } };
   }
 
   // src/money.ts
@@ -799,11 +837,11 @@ var LifeHub = (() => {
     }), found;
   }
   function unlogged(hub, now) {
-    let p = hub.payments.filter((x) => x.nature === "spend" && (x.category === "food_order" || x.category === "eating_out") && x.amount >= 8e3 && now - x.at > 20 * 6e4 && now - x.at < 3 * 36e5).at(-1);
+    let p = hub.payments.filter((x) => x.nature === "spend" && (x.category === "food_order" && x.amount >= 8e3 || x.category === "eating_out" && x.amount >= 2e4) && now - x.at > 20 * 6e4 && now - x.at < 3 * 36e5).at(-1);
     return p && !hub.meals.some((m) => m.at > p.at - 45 * 6e4) ? { merchant: p.merchant, at: p.at } : null;
   }
   function buildDay(hub, now, tz) {
-    let here = local(now, tz), today = here.day, week = monday(today), dayOf = (ms) => local(ms, tz).day, spent = hub.payments.filter(counted).map((p) => ({ p, day: dayOf(p.at) })), between = (a, b) => spent.reduce((s, x) => x.day >= a && x.day <= b ? s + signed(x.p) : s, 0), first = spent[0]?.day, past = [1, 2, 3, 4].map((n) => addDays(week, -7 * n)).filter((s) => first && s >= first).map((s) => between(s, addDays(s, daysBetween(week, today)))), byCategory = /* @__PURE__ */ new Map();
+    let here = local(now, tz), today = here.day, week = monday(today), dayOf = (ms) => dayAt(ms, tz), spent = hub.payments.filter(counted).map((p) => ({ p, day: dayOf(p.at) })), between = (a, b) => spent.reduce((s, x) => x.day >= a && x.day <= b ? s + signed(x.p) : s, 0), first = spent[0]?.day, past = [1, 2, 3, 4].map((n) => addDays(week, -7 * n)).filter((s) => first && s >= first).map((s) => between(s, addDays(s, daysBetween(week, today)))), byCategory = /* @__PURE__ */ new Map();
     for (let x of spent) x.day >= week && byCategory.set(x.p.category, (byCategory.get(x.p.category) ?? 0) + signed(x.p));
     let top = [...byCategory].sort((a, b) => b[1] - a[1])[0], steps = Object.entries(hub.health).filter(([d, h]) => d < today && d >= addDays(today, -8) && h.steps).map(([, h]) => h.steps), w = worth(hub), LIMIT = { health: 40 * 36e5, prices: 5 * 864e5 }, NAMES = { health: "Apple Health", prices: "Fund and share prices" };
     return {
@@ -837,22 +875,25 @@ var LifeHub = (() => {
       quiet: Object.entries(LIMIT).filter(([k, limit]) => hub.seen[k] && now - hub.seen[k] > limit).map(([k]) => ({ name: NAMES[k], since: hub.seen[k] }))
     };
   }
-  var icon = (p) => p.nature === "investment" ? "investment" : p.nature === "card_payment" || p.nature === "own_transfer" ? "transfer" : p.nature === "income" ? "income" : p.nature === "cash" ? "cash" : p.category, natureNote = { investment: "Investing, not counted", card_payment: "Card bill, not counted", own_transfer: "Your own transfer, not counted", income: "Money in", cash: "Cash taken out, not counted", refund: "Refund" }, amountText = (p) => `${p.out ? "" : "+"}${p.currency === "INR" ? inr(p.amount, p.amount < 1e6) : `${p.currency} ${(p.amount / 100).toFixed(2)}`}`;
+  var icon = (p) => p.nature === "investment" ? "investment" : p.nature === "card_payment" || p.nature === "own_transfer" ? "transfer" : p.nature === "income" ? "income" : p.nature === "cash" ? "cash" : p.category, natureNote = { investment: "Investing, not counted", card_payment: "Card bill, not counted", own_transfer: "Your own transfer, not counted", income: "Money in", cash: "Cash taken out, not counted", refund: "Refund" }, amountText = (p) => `${p.out ? "" : "+"}${p.currency === "INR" ? inr(p.amount, p.amount < 1e6) : `${p.currency} ${(p.amount / 100).toFixed(2)}`}`, split = (text) => {
+    let m = /^(.+?[.!?]”?) (?=[A-Z“])(.+)$/.exec(text);
+    return { lead: (m?.[1] ?? text).replace(/\.$/, ""), more: m?.[2] ?? null };
+  };
   function look(hub, now, tz, brief = !1) {
-    let day = buildDay(hub, now, tz), { today } = day, midnight = at(today, "00:00", tz), dayOf = (ms) => local(ms, tz).day, place = (ms) => Math.max(0, Math.min(1, (ms - midnight) / 864e5)), found = signals(day, hub.settings.off), calls = day.calls.filter((c) => dayOf(c.start) === today), left = calls.filter((c) => c.end > now), w = worth(hub), { showAmounts } = hub.settings, late = day.work.reduce((s, x) => s + x.overdue, 0), due = day.work.reduce((s, x) => s + x.dueToday, 0), apps = /* @__PURE__ */ new Map();
+    let day = buildDay(hub, now, tz), { today } = day, midnight = at(today, "00:00", tz), dayOf = (ms) => dayAt(ms, tz), place = (ms) => Math.max(0, Math.min(1, (ms - midnight) / 864e5)), found = signals(day, hub.settings.off), calls = day.calls.filter((c) => dayOf(c.start) === today), left = calls.filter((c) => c.end > now), w = worth(hub), { showAmounts } = hub.settings, late = day.work.reduce((s, x) => s + x.overdue, 0), due = day.work.reduce((s, x) => s + x.dueToday, 0), apps = /* @__PURE__ */ new Map();
     for (let x of day.waiting) apps.set(x.app, (apps.get(x.app) ?? 0) + 1);
-    let meals = hub.meals.filter((m) => dayOf(m.at) === today), kcal = meals.reduce((s, m) => s + (m.kcal ?? 0), 0), todayRows = hub.payments.filter((p) => dayOf(p.at) === today), sip = day.coming.find((c) => c.kind === "sip"), tiles = [
+    let meals = hub.meals.filter((m) => dayOf(m.at) === today), kcal = meals.reduce((s, m) => s + (m.kcal ?? 0), 0), todayRows = hub.payments.filter((p) => dayOf(p.at) === today), sip = day.coming.find((c) => c.kind === "sip"), count = (n, one, many) => ({ figure: String(n), unit: n === 1 ? one : many }), waitingIn = [...apps].map(([a, n]) => apps.size > 1 ? `${n} ${a}` : a).slice(0, 2).join(", "), tiles = [
       {
         area: "work",
         label: "Work",
-        value: left.length ? `${plural(left.length, "call")} left` : calls.length ? "Calls done" : "No calls",
+        ...left.length ? count(left.length, "call left", "calls left") : calls.length ? { figure: "Done", unit: "with calls" } : { figure: "0", unit: "calls" },
         note: late ? `${late} overdue${day.work.length === 1 ? ` in ${day.work[0].name}` : ""}` : due ? `${due} due today` : left[0] ? `Next at ${clock(Math.max(left[0].start, midnight), tz)}` : day.tasks.length ? plural(day.tasks.length, "task") : "Nothing due"
       },
-      { area: "messages", label: "Replies", value: day.waiting.length ? `${day.waiting.length} waiting` : "None waiting", note: [...apps].map(([a, n]) => apps.size > 1 ? `${n} ${a}` : a).slice(0, 2).join(", ") || "Share a chat to add one" },
-      { area: "expenses", label: "Expenses", value: `${inr(total(todayRows))} today`, note: `${inr(day.week)} this week` },
-      { area: "food", label: "Food", value: kcal ? `${kcal.toLocaleString("en-IN")} kcal` : meals.length ? plural(meals.length, "meal") : "No meals yet", note: day.orders ? `Ordered in ${day.orders === 1 ? "once" : `${day.orders} times`} this week` : meals.length ? `${plural(meals.length, "meal")} so far` : "Tap + to log one" },
-      { area: "health", label: "Health", value: day.steps === null ? "No steps yet" : `${day.steps.toLocaleString("en-IN")} steps`, note: day.sleep === null ? day.air?.aqi ? `Air quality ${day.air.aqi}` : "No sleep recorded" : `Slept ${hoursMinutes(day.sleep)}` },
-      { area: "investments", label: "Investments", value: w ? w.percent === null ? showAmounts && w.value ? inr(w.value) : "Prices tonight" : percent(w.percent) : "Not added", note: w ? sip ? `SIP ${when(sip.dueOn, today)}` : w.day ? `On ${shortDay(w.day)}` : "Waiting for prices" : "Import from Zerodha" }
+      { area: "messages", label: "Messages", ...count(day.waiting.length, "waiting", "waiting"), note: waitingIn || "No one is waiting" },
+      { area: "expenses", label: "Spending", figure: inr(total(todayRows)), unit: "today", note: `${inr(day.week)} this week` },
+      { area: "food", label: "Food", ...kcal ? { figure: kcal.toLocaleString("en-IN"), unit: "kcal" } : count(meals.length, "meal", "meals"), note: day.orders ? `${plural(day.orders, "order")} this week` : meals.length ? `${plural(meals.length, "meal")} so far` : "Nothing logged yet" },
+      { area: "health", label: "Health", figure: day.steps === null ? "–" : day.steps.toLocaleString("en-IN"), unit: "steps", note: day.sleep === null ? day.air?.aqi ? `Air quality ${day.air.aqi}` : "No sleep recorded" : `Slept ${hoursMinutes(day.sleep)}` },
+      { area: "investments", label: "Investments", figure: w ? w.percent === null ? showAmounts && w.value ? inr(w.value) : "–" : percent(w.percent) : "–", unit: w ? w.day ? `on ${shortDay(w.day)}` : "no prices yet" : "not added", note: w ? sip ? `SIP ${when(sip.dueOn, today)}` : showAmounts ? inr(w.value) : "Up to date" : "Import from Zerodha" }
     ], night = hub.health[today]?.night ?? [], gap = longestGap(day), strip = {
       now: place(now),
       sleep: night.filter(([, e]) => e > midnight).map(([s, e]) => ({ from: place(s), to: place(e) })),
@@ -877,13 +918,30 @@ var LifeHub = (() => {
       updated: clock(now, tz),
       hour: day.hour,
       headline: empty ? "Connect a few things and your day shows up here." : found[0]?.text ?? quietText,
+      ...split(empty ? "Your day shows up here. Connect a few things to start." : found[0]?.text ?? quietText),
       roots: found[0]?.roots ?? [],
       alert: found[1] && found[1].weight >= 50 ? found[1].text : null,
       alertRoots: found[1] && found[1].weight >= 50 ? found[1].roots : [],
-      signals: found.map((s) => ({ id: s.id, text: s.text, roots: s.roots, area: s.area })),
+      signals: found.map((s) => ({ id: s.id, text: s.text, ...split(s.text), roots: s.roots, area: s.area })),
       tiles,
       strip,
       empty,
+      /** What each part of the dial stands for, for when a finger moves over it. */
+      moments: brief ? [] : [
+        ...strip.sleep.map((x) => ({ ...x, title: "Asleep", note: day.sleep === null ? "" : hoursMinutes(day.sleep) })),
+        ...calls.map((c) => ({ from: place(c.start), to: place(c.end), title: c.title, note: `${clock(c.start, tz)} – ${clock(c.end, tz)}` })),
+        ...hub.trips.filter((t) => t.day === today && t.start).map((t) => ({ from: place(t.start), to: place(t.start), title: t.title, note: "Leaves" })),
+        ...meals.map((m) => ({ from: place(m.at), to: place(m.at), title: m.what, note: m.kcal ? `${m.kcal} kcal` : "" })),
+        ...todayRows.filter((p) => p.out && p.nature === "spend").map((p) => ({ from: place(p.at), to: place(p.at), title: p.merchant, note: amountText(p) })),
+        ...strip.free ? [{ ...strip.free, title: "Free", note: "" }] : []
+      ],
+      /** What the middle of the dial says: the next thing, or how the day stands. */
+      middle: (() => {
+        let n = left[0];
+        if (n) return n.start <= now ? { big: clock(n.end, tz), small: `${n.title} ends` } : { big: clock(n.start, tz), small: n.title };
+        let t = day.calls.find((c) => dayOf(c.start) === addDays(today, 1));
+        return t && day.hour >= 17 ? { big: clock(t.start, tz), small: "Tomorrow" } : { big: String(Number(today.slice(8))), small: weekdayName(today) };
+      })(),
       next: left[0] ? { title: left[0].title, time: left[0].start <= now ? `Now, until ${clock(left[0].end, tz)}` : clock(left[0].start, tz) } : null,
       calls: calls.map((c) => ({ title: c.title, time: `${clock(c.start, tz)} – ${clock(c.end, tz)}`, calendar: c.calendar, past: c.end <= now, now: c.start <= now && c.end > now })),
       tomorrow: day.calls.filter((c) => dayOf(c.start) === addDays(today, 1)).map((c) => ({ title: c.title, time: clock(c.start, tz), calendar: c.calendar, past: !1, now: !1 })),
@@ -946,28 +1004,40 @@ var LifeHub = (() => {
   }
 
   // src/notifications.ts
-  var CHAT = /^(whatsapp|teams|telegram|signal|slack|instagram|messenger|discord|google chat|linkedin|viber|wechat)/i, MAIL = /^(outlook|gmail|mail|yahoo mail|spark|proton mail)/i, WORK = /^(jira|github|gitlab|trello|asana|notion|linear|bitbucket|confluence|clickup|monday)/i, CODE = /\b(?:otp|one.?time (?:pass|code|pin)|(?:verification|security|login|sign.?in|confirmation) code|passcode)\b/i, CHATTER = /^(?:checking for|you (?:may )?have (?:\d+ |a |some )?(?:new|unread)|\d+ (?:new|unread)|new (?:message|mail|email)s?$|whatsapp web|backup|backing up|restoring|sending|sent$|incoming (?:voice|video|group)|calling|ringing)|\bis calling\b|\b(?:starts|starting) (?:in|now)\b|\bmeeting (?:has )?started\b|\bjoined the (?:chat|meeting|group)\b|\bchanged the group\b/i, REACTION = /^(?:reacted\b|(?:liked|loved|laughed at|disliked|emphasi[sz]ed|questioned) [“"'an]|[\p{Extended_Pictographic}\ufe0f\u200d\p{Emoji_Modifier}]+ to\b)|\breacted (?:to|with)\b/iu, MISSED = /\bmissed (?:a )?(?:group |voice |video |audio )*call\b/i, ASKS = /\?|\b(?:please|pls|plz|kindly|can you|could you|will you|would you|let me know|lmk|call me|call back|reply|respond|confirm|send me|share (?:me|the|your)|need (?:you|your|it|this|the)|asap|urgent|by (?:eod|today|tonight|tomorrow|noon|\d)|waiting for|remind|jaldi|bata(?:o|na|iye)?|bhej(?:o|na|iye|do)?|kab|kya|karo|kar do)\b/i, ROBOT = /\b(?:no.?reply|do.?not.?reply|team|support|alerts?|notifications?|news(?:letter)?|digest|info|service|services|care|help ?desk|offers?|deals?|store|shop|sales|marketing|billing|invoice|receipts?|bank|cards?|insurance|mutual funds?|securities|jobs?|careers|recruit\w*|academy|university|limited|ltd|pvt|llp|inc|official|verified|updates?|google|microsoft|apple|amazon|flipkart|linkedin|atlassian|jira|github|gitlab|trello|zoom|notion|slack|figma|canva|zerodha|kite|coin|sharepoint|onedrive|viva|power ?(?:bi|automate)|swiggy|zomato|blinkit|zepto|bigbasket|myntra|ajio|nykaa|meesho|uber|rapido|irctc|indigo|makemytrip|airtel|jio|phonepe|paytm|cred|hdfc|icici|sbi|kotak|indusind|netflix|hotstar|spotify|bookmyshow|practo|lenskart)\b/i, tidyText = (s) => s.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim();
+  var CHAT = /^(whatsapp|messages|teams|telegram|signal|slack|instagram|messenger|discord|google chat|linkedin|viber|wechat)/i, MAIL = /^(outlook|gmail|mail|yahoo mail|spark|proton mail)/i, WORK = /^(jira|github|gitlab|trello|asana|notion|linear|bitbucket|confluence|clickup|monday)/i, CODE = /\b(?:otp|one.?time (?:pass|code|pin)|(?:verification|security|login|sign.?in|confirmation) code|passcode)\b/i, CHATTER = /^(?:checking for|you (?:may )?have (?:\d+ |a |some )?(?:new|unread)|\d+ (?:new|unread)|new (?:message|mail|email)s?$|whatsapp web|backup|backing up|restoring|sending|sent$|incoming (?:voice|video|group)|calling|ringing)|\bis calling\b|\b(?:starts|starting) (?:in|now)\b|\bmeeting (?:has )?started\b|\bjoined the (?:chat|meeting|group)\b|\bchanged the group\b/i, REACTION = /^(?:reacted\b|(?:liked|loved|laughed at|disliked|emphasi[sz]ed|questioned) [“"'an]|[\p{Extended_Pictographic}\ufe0f\u200d\p{Emoji_Modifier}]+ to\b)|\breacted (?:to|with)\b/iu, MISSED = /\bmissed (?:a )?(?:group |voice |video |audio )*call\b/i, ASKS = /\?|\b(?:please|pls|plz|kindly|can you|could you|will you|would you|let me know|lmk|call me|call back|reply|respond|confirm|send me|share (?:me|the|your)|need (?:you|your|it|this|the)|asap|urgent|by (?:eod|today|tonight|tomorrow|noon|\d)|waiting for|remind|jaldi|bata(?:o|na|iye)?|bhej(?:o|na|iye|do)?|kab|kya|karo|kar do)\b/i, ROBOT = /\b(?:no.?reply|do.?not.?reply|team|support|alerts?|notifications?|news(?:letter)?|digest|info|service|services|care|help ?desk|offers?|deals?|store|shop|sales|marketing|billing|invoice|receipts?|bank|cards?|insurance|mutual funds?|securities|jobs?|careers|recruit\w*|academy|university|limited|ltd|pvt|llp|inc|official|verified|updates?|google|microsoft|apple|amazon|flipkart|linkedin|atlassian|jira|github|gitlab|trello|zoom|notion|slack|figma|canva|zerodha|kite|coin|sharepoint|onedrive|viva|power ?(?:bi|automate)|swiggy|zomato|blinkit|zepto|bigbasket|myntra|ajio|nykaa|meesho|uber|rapido|irctc|indigo|makemytrip|airtel|jio|phonepe|paytm|cred|hdfc|icici|sbi|kotak|indusind|netflix|hotstar|spotify|bookmyshow|practo|lenskart)\b/i, tidyText = (s) => s.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim(), COMPANY = /^(?:[A-Z]{2}-[A-Z0-9]{3,11}|[A-Z0-9]{6,11})(?:-([PSTG]))?$/;
+  function takeText(hub, message2, sender, now, tz) {
+    if (sender === null) return takeMessage(hub, message2, now, tz);
+    let from = tidyText(sender), heard = { ...hub, seen: { ...hub.seen, "app:Messages": now } }, nothing = (said) => ({ hub: heard, said, changed: !0, quiet: !0 }), read = () => {
+      let o = takeMessage(heard, message2, now, tz);
+      return o.changed ? o : nothing(o.said);
+    };
+    if (!from) return read();
+    if (/^\+?[\d\s()-]+$/.test(from)) return from.replace(/\D/g, "").length < 10 ? read() : nothing("That isn’t from a bank or a company");
+    let company = COMPANY.exec(from);
+    return company ? company[1] === "P" ? nothing("That’s an offer, not a payment") : read() : ROBOT.test(from) ? read() : takeChat(hub, "Messages", from, "", tidyText(message2), now);
+  }
   function takeNotification(hub, notice, now, tz) {
-    let same = (said, hubNow = hub) => ({ hub: hubNow, said, changed: hubNow !== hub }), app = appName(notice.app), [title, subtitle, text] = [notice.title, notice.subtitle, notice.text].map((s) => tidyText(s ?? ""));
-    if (!app || !title && !text) return same("Nothing in that notification");
-    if (/^messages$/i.test(app) || readTrip(text, now, tz)) return takeMessage(hub, text, now, tz);
-    let heard = { ...hub, seen: { ...hub.seen, [`app:${app}`]: now } };
-    if (CODE.test(`${title} ${text}`)) return same("That’s a one-time code, so nothing was kept", heard);
+    let app = appName(notice.app), [title, subtitle, text] = [notice.title, notice.subtitle, notice.text].map((s) => tidyText(s ?? ""));
+    return !app || !title && !text ? { hub, said: "Nothing in that notification", changed: !1 } : /^messages$/i.test(app) ? takeText(hub, text, title, now, tz) : readTrip(text, now, tz) ? takeMessage(hub, text, now, tz) : takeChat(hub, app, title, subtitle, text, now);
+  }
+  function takeChat(hub, app, title, subtitle, text, now) {
+    let heard = { ...hub, seen: { ...hub.seen, [`app:${app}`]: now } }, same = (said) => ({ hub: heard, said, changed: !0, quiet: !0 });
+    if (CODE.test(`${title} ${text}`)) return same("That’s a one-time code, so nothing was kept");
     let who = title, asks = ASKS.test(text), missedCall = MISSED.test(`${title} ${text}`), names = hub.settings.ownNames.flatMap((n) => n.toLowerCase().split(/\s+/)).filter((n) => n.length > 2), mentionsOwner = /\bmentioned you\b|\breplied to you\b|@you\b/i.test(text) || names.some((n) => new RegExp(`(?:^|[^\\p{L}])@?${n.replace(/[^\p{L}]/gu, "")}(?:[^\\p{L}]|$)`, "iu").test(text));
     if (WORK.test(app)) {
       let m = /^(.{2,40}?) (?:mentioned you|assigned|requested (?:your|a) review|requested changes|commented|replied|added you)\b/i.exec(text) ?? /^(.{2,40}?) (?:mentioned you|assigned|requested your review)\b/i.exec(title);
-      if (!m) return same("Nothing to answer", heard);
+      if (!m) return same("Nothing to answer");
       who = m[1], asks = !0;
     } else if (CHAT.test(app)) {
       let joined = /^(.+?) @ (.+)$/.exec(title);
-      if (joined && (who = joined[1]), (joined || subtitle) && !mentionsOwner && !missedCall) return same("Group messages count only when they mention you", heard);
+      if (joined && (who = joined[1]), (joined || subtitle) && !mentionsOwner && !missedCall) return same("Group messages count only when they mention you");
       (joined || subtitle) && (asks = !0);
-    } else if (!MAIL.test(app)) return same("Nothing to add from that app", heard);
-    if (!missedCall && (CHATTER.test(text) || REACTION.test(text))) return same("Nothing to answer", heard);
-    if (!who || who.toLowerCase() === app.toLowerCase() || /@.+\./.test(who) || ROBOT.test(who)) return same("That isn’t from a person", heard);
-    if (who = who.slice(0, 40), hub.settings.ignoredChats.includes(chatKey(app, who))) return same("You asked to ignore this chat", heard);
+    } else if (!MAIL.test(app)) return same("Nothing to add from that app");
+    if (!missedCall && (CHATTER.test(text) || REACTION.test(text))) return same("Nothing to answer");
+    if (!who || who.toLowerCase() === app.toLowerCase() || /@.+\./.test(who) || ROBOT.test(who)) return same("That isn’t from a person");
+    if (who = who.slice(0, 40), hub.settings.ignoredChats.includes(chatKey(app, who))) return same("You asked to ignore this chat");
     let before = hub.replies.find((r) => r.auto && r.app === app && r.who.toLowerCase() === who.toLowerCase()), next = before ? { ...before, auto: { count: before.auto.count + 1, asks: before.auto.asks || asks, missedCall: before.auto.missedCall || missedCall } } : { id: newId(now), who, app, text: "", at: now, auto: { count: 1, asks, missedCall } };
-    return { changed: !0, said: `${who} is waiting on ${app}`, hub: { ...heard, replies: before ? hub.replies.map((r) => r === before ? next : r) : [...hub.replies, next] } };
+    return { changed: !0, quiet: !!before && before.auto.asks === next.auto.asks && before.auto.missedCall === next.auto.missedCall, said: `${who} is waiting on ${app}`, hub: { ...heard, replies: before ? hub.replies.map((r) => r === before ? next : r) : [...hub.replies, next] } };
   }
 
   // src/sample.ts
@@ -1024,12 +1094,22 @@ var LifeHub = (() => {
   var open = (text) => {
     let start = emptyHub(), saved = text ? JSON.parse(text) : {};
     return { ...start, ...saved, settings: { ...start.settings, ...saved.settings } };
-  }, answer = (o, now, tz) => JSON.stringify({ hub: o.changed ? JSON.stringify(tidy(o.hub, now, tz)) : null, said: o.said }), screen = (hub, now, tz) => JSON.stringify(look(open(hub), now, tz)), screens = (hub, times, tz) => {
+  }, answer = (o, now, tz) => {
+    let kept = o.changed ? tidy(o.hub, now, tz) : null;
+    return JSON.stringify({ hub: kept && JSON.stringify(kept.hub), old: kept?.old.length ? `${kept.old.join(`
+`)}
+` : null, said: o.said, quiet: !o.changed || !!o.quiet });
+  }, screen = (hub, now, tz) => JSON.stringify(look(open(hub), now, tz));
+  function turns(hub, now, tz) {
+    let until = now + 6 * 36e5, exact2 = [...hub.calls.flatMap((c) => [c.start, c.end]), ...hub.trips.flatMap((t) => t.start ?? []), at(addDays(dayAt(now, tz), 1), "00:00", tz)].filter((t) => t > now && t < until), steps = [0, 20, 40, 60, 80, 100, 120, 160, 200, 240, 300, 360].map((m) => now + m * 6e4).filter((t) => t === now || !exact2.some((e) => Math.abs(e - t) < 6 * 6e4));
+    return [.../* @__PURE__ */ new Set([...steps, ...exact2])].sort((a, b) => a - b).slice(0, 18);
+  }
+  var timeline = (hub, now, tz) => {
     let h = open(hub);
-    return JSON.stringify(JSON.parse(times).map((t) => look(h, t, tz, !0)));
-  }, message = (hub, text, now, tz) => answer(takeMessage(open(hub), text, now, tz), now, tz), notification = (hub, notice, now, tz) => answer(takeNotification(open(hub), JSON.parse(notice), now, tz), now, tz), action = (hub, a, now, tz) => answer(act(open(hub), JSON.parse(a), now, tz), now, tz), prices = (hub, kind, file, now, tz) => answer(takePrices(open(hub), kind, file, now), now, tz), holdings = (sheets) => JSON.stringify(readHoldings(JSON.parse(sheets))), wanted = (hub) => {
+    return JSON.stringify(turns(h, now, tz).map((t) => ({ at: t, screen: look(h, t, tz, !0) })));
+  }, message = (hub, text, sender, now, tz) => answer(takeText(open(hub), text, sender, now, tz), now, tz), notification = (hub, notice, now, tz) => answer(takeNotification(open(hub), JSON.parse(notice), now, tz), now, tz), action = (hub, a, now, tz) => answer(act(open(hub), JSON.parse(a), now, tz), now, tz), prices = (hub, kind, file, now, tz) => answer(takePrices(open(hub), kind, file, now), now, tz), holdings = (sheets) => JSON.stringify(readHoldings(JSON.parse(sheets))), wanted = (hub) => {
     let h = open(hub);
     return JSON.stringify({ funds: h.holdings.some((x) => x.kind === "fund"), stocks: h.holdings.some((x) => x.kind === "stock"), missing: h.holdings.filter((x) => x.kind === "stock" && !h.prices[x.isin]).length, pricesAt: h.seen.prices ?? 0 });
-  }, sample = (now, tz) => JSON.stringify(sampleHub(now, tz));
+  }, knowsMeal = (what) => JSON.stringify(estimateFood(what)?.complete ?? !1), sample = (now, tz) => JSON.stringify(sampleHub(now, tz));
   return __toCommonJS(brain_exports);
 })();

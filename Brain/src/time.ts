@@ -20,24 +20,34 @@ function exactOffset(ms: number, tz: string): number {
   for (const p of f.formatToParts(minute)) parts[p.type] = Number(p.value);
   return Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!) - minute;
 }
-const offsets = new Map<string, number | null>();
+let zone = '';
+const offsets = new Map<number, number | null>();
 /** The same, remembered for each day. Only the days when clocks change need a closer look. */
 function offset(ms: number, tz: string): number {
+  if (tz !== zone) { offsets.clear(); zone = tz; }
   const day = Math.floor(ms / DAY);
-  const id = `${tz}|${day}`;
-  let known = offsets.get(id);
+  let known = offsets.get(day);
   if (known === undefined) {
     const start = exactOffset(day * DAY, tz);
     known = start === exactOffset((day + 1) * DAY - MINUTE, tz) ? start : null;
-    offsets.set(id, known);
+    offsets.set(day, known);
   }
   return known ?? exactOffset(ms, tz);
+}
+
+const dayNames = new Map<number, string>();
+/** The calendar day at an instant, as 2026-12-24. Widgets have little memory, so each day's name is made once. */
+export function dayAt(ms: number, tz: string): string {
+  const n = Math.floor((ms + offset(ms, tz)) / DAY);
+  let name = dayNames.get(n);
+  if (!name) dayNames.set(n, (name = new Date(n * DAY).toISOString().slice(0, 10)));
+  return name;
 }
 
 /** The calendar day and clock time at an instant, in the owner's time zone. */
 export function local(ms: number, tz: string): LocalParts {
   const d = new Date(ms + offset(ms, tz));
-  return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), minute: d.getUTCMinutes(), weekday: d.getUTCDay() };
+  return { day: dayAt(ms, tz), hour: d.getUTCHours(), minute: d.getUTCMinutes(), weekday: d.getUTCDay() };
 }
 
 /** The instant of a local day and clock time. */

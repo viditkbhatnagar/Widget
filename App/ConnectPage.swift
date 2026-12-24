@@ -2,22 +2,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct Connection: Identifiable, Hashable {
-    let id, name, brings, symbol, area: String
-    var colour: Color { Palette.area(area) }
+    let id, name, brings, symbol: String
 
     static let day = [
-        Connection(id: "messages", name: "Texts, WhatsApp and Teams", brings: "Payments, bills, bookings and who is waiting", symbol: "bubble.left.and.bubble.right.fill", area: "messages"),
-        Connection(id: "calendar", name: "Calendars and Reminders", brings: "Calls from every account on this iPhone", symbol: "calendar", area: "work"),
-        Connection(id: "health", name: "Apple Health", brings: "Steps and sleep", symbol: "heart.fill", area: "health"),
-        Connection(id: "holdings", name: "Zerodha", brings: "Shares and mutual funds, priced daily", symbol: "chart.line.uptrend.xyaxis", area: "investments"),
-        Connection(id: "weather", name: "Weather and air", brings: "Rain and air quality where you are", symbol: "cloud.sun.fill", area: "work"),
+        Connection(id: "messages", name: "Texts, WhatsApp and Teams", brings: "Payments, bookings, who’s waiting", symbol: "bubble.left.and.bubble.right"),
+        Connection(id: "calendar", name: "Calendars and Reminders", brings: "Every account on this iPhone", symbol: "calendar"),
+        Connection(id: "health", name: "Apple Health", brings: "Steps and sleep", symbol: "heart"),
+        Connection(id: "holdings", name: "Zerodha", brings: "Shares and funds, priced daily", symbol: "chart.line.uptrend.xyaxis"),
+        Connection(id: "weather", name: "Weather and air", brings: "Rain and air quality near you", symbol: "cloud.sun"),
     ]
     static let tools = [
-        Connection(id: "gmail", name: "Gmail", brings: "Unread mail from people, in any number of accounts", symbol: "envelope.fill", area: "health"),
-        Connection(id: "jira", name: "Jira", brings: "Issues assigned to you", symbol: "checklist", area: "work"),
-        Connection(id: "gitlab", name: "GitLab", brings: "Your to-do list", symbol: "chevron.left.forwardslash.chevron.right", area: "food"),
-        Connection(id: "github", name: "GitHub", brings: "Pull requests waiting for your review", symbol: "arrow.triangle.pull", area: "messages"),
-        Connection(id: "trello", name: "Trello", brings: "Cards you’re on", symbol: "rectangle.split.2x1.fill", area: "investments"),
+        Connection(id: "gmail", name: "Gmail", brings: "Unread mail, several accounts", symbol: "envelope"),
+        Connection(id: "jira", name: "Jira", brings: "Issues assigned to you", symbol: "checklist"),
+        Connection(id: "gitlab", name: "GitLab", brings: "Your to-do list", symbol: "chevron.left.forwardslash.chevron.right"),
+        Connection(id: "github", name: "GitHub", brings: "Pull requests to review", symbol: "arrow.triangle.pull"),
+        Connection(id: "trello", name: "Trello", brings: "Cards you’re on", symbol: "rectangle.split.2x1"),
     ]
     static let all = day + tools
 
@@ -42,36 +41,41 @@ struct ConnectPage: View {
         @Bindable var hub = hub
         NavigationStack(path: $hub.setup) {
             ScrollView {
-                VStack(spacing: 26) {
+                VStack(alignment: .leading, spacing: 34) {
+                    let on = hub.screen.map { s in Connection.all.filter { $0.state(s) != nil }.count } ?? 0
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) { Rolling(text: "\(on)", delay: 0.1).font(.figure(52)); Text("of \(Connection.all.count)").font(.figure(20, .medium)).foregroundStyle(Ink.quiet) }
+                        Text("connected").font(.system(size: 20, weight: .medium))
+                    }
+                    .foregroundStyle(Ink.text).accessibilityElement(children: .combine)
                     if Store.isSample {
-                        Panel {
+                        Part {
                             Quiet("This is a sample day with invented people and amounts.")
-                            Hairline(inset: 14)
-                            PanelButton("Use my own data") { Store.isSample = false; hub.load(); Task { await hub.refresh(force: true) } }
+                            TextButton("Use my own data") { Store.isSample = false; hub.load(); Task { await hub.refresh(force: true) } }
+                            Hairline()
                         }
                     }
-                    Panel(title: "Your day") { list(Connection.day) }
-                    Panel(title: "Mail and work tools") { list(Connection.tools) }
-                    Panel(title: "LifeHub") {
-                        row("widgets", "Add the widgets", "Home Screen and Lock Screen", "square.grid.2x2.fill")
-                        Hairline(inset: 58)
-                        row("settings", "Settings", "Your hours, what gets mentioned, your data", "gearshape.fill")
+                    Part("Your day") { list(Connection.day) }
+                    Part("Mail and work tools") { list(Connection.tools) }
+                    Part("LifeHub") {
+                        row("widgets", "Add the widgets", "Home Screen and Lock Screen", "square.grid.2x2"); Hairline(inset: 40)
+                        row("settings", "Settings", "Your hours, what gets mentioned, your data", "gearshape"); Hairline()
                     }
                 }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32)
+                .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 40)
             }
-            .background(Palette.page).navigationTitle("Connect")
+            .scrollIndicators(.hidden).background(PageGround()).navigationTitle("Connect").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: String.self) { page($0) }
         }
     }
     private func list(_ items: [Connection]) -> some View {
         Rows(items: items) { c in
             let state = hub.screen.flatMap { c.state($0) }
-            NavigationLink(value: c.id) { Line(symbol: c.symbol, colour: c.colour, title: c.name, note: c.brings, value: state ?? "Set up", valueColour: state == nil ? Palette.accent : Palette.quiet, valueSize: 14) }.buttonStyle(.plain)
+            NavigationLink(value: c.id) { Line(symbol: c.symbol, title: c.name, note: state.flatMap { $0 == "On" ? nil : $0 } ?? c.brings, lamp: state != nil) }.buttonStyle(PressStyle())
         }
     }
     private func row(_ id: String, _ title: String, _ note: String, _ symbol: String) -> some View {
-        NavigationLink(value: id) { Line(symbol: symbol, colour: Palette.quiet, title: title, note: note) }.buttonStyle(.plain)
+        NavigationLink(value: id) { Line(symbol: symbol, title: title, note: note) }.buttonStyle(PressStyle())
     }
 
     @ViewBuilder private func page(_ id: String) -> some View {
@@ -95,13 +99,13 @@ struct SetupFrame<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                Text(intro).font(.system(size: 17)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 30) {
+                Text(intro).font(.system(size: 18, weight: .medium)).lineSpacing(2).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
                 content
             }
-            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 40).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Palette.page).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .scrollIndicators(.hidden).background(PageGround()).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
 }
 struct Steps: View {
@@ -109,42 +113,88 @@ struct Steps: View {
     let steps: [LocalizedStringKey]
     init(_ title: String? = nil, _ steps: [LocalizedStringKey]) { self.title = title; self.steps = steps }
     var body: some View {
-        Panel(title: title) {
+        Part(title) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(i + 1)").font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(Palette.accent).frame(width: 14, alignment: .trailing)
-                        Text(step).font(.system(size: 16)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
+                        Text("\(i + 1)").font(.figure(15)).foregroundStyle(Ink.quiet).frame(width: 18, alignment: .leading)
+                        Text(step).font(.system(size: 16)).foregroundStyle(Ink.text).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
         }
-    }
-}
-struct MainButton: View {
-    let title: String; var busy = false; let action: () -> Void
-    init(_ title: String, busy: Bool = false, action: @escaping () -> Void) { self.title = title; self.busy = busy; self.action = action }
-    var body: some View {
-        Button(action: action) { HStack(spacing: 8) { if busy { ProgressView().tint(.white) }; Text(title).font(.system(size: 17, weight: .semibold)) }.frame(maxWidth: .infinity).padding(.vertical, 5) }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).disabled(busy)
     }
 }
 struct Field: View {
     let label: String; let example: String; var secret = false; @Binding var text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.quiet)
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.quiet)
             Group { if secret { SecureField("Paste it here", text: $text) } else { TextField(example, text: $text).keyboardType(label == "Email" || label == "Gmail address" ? .emailAddress : .URL) } }
                 .font(.system(size: 17)).textInputAutocapitalization(.never).autocorrectionDisabled()
         }
-        .padding(14)
+        .padding(.vertical, 13)
     }
 }
 
 private struct MessagesSetup: View {
-    var body: some View { SetupFrame(title: "Texts, WhatsApp and Teams", intro: "One shortcut passes new messages to LifeHub as they arrive.") { EmptyView() } }
+    @Environment(HubModel.self) private var hub
+    @Environment(\.openURL) private var openURL
+    @State private var name = ""
+    @State private var byHand = false
+    /// Made and signed on the owner's Mac by install.sh, so it isn't always there.
+    private let ready = Bundle.main.url(forResource: "LifeHub", withExtension: "shortcut")
+
+    private struct Heard: Identifiable { let id, when: String }
+    private var heard: [Heard] {
+        (hub.screen?.seen ?? [:]).compactMap { key, when in key.hasPrefix("app:") ? Heard(id: String(key.dropFirst(4)), when: when ?? "") : nil }.sorted { $0.id < $1.id }
+    }
+
+    var body: some View {
+        SetupFrame(title: "Texts, WhatsApp and Teams", intro: "A shortcut hands new texts and notifications to LifeHub as they arrive. LifeHub keeps the name, the app and the time, and drops the words.") {
+            if !heard.isEmpty { Part("Arriving now") { Rows(items: heard) { Line(symbol: Ink.symbol(app: $0.id), title: $0.id, note: $0.when, lamp: true) } } }
+            if let ready {
+                ShareLink(item: ready) { Text("Add the shortcut").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.page).frame(maxWidth: .infinity).padding(.vertical, 5) }
+                    .buttonStyle(.borderedProminent).tint(Ink.text).buttonBorderShape(.capsule).controlSize(.large)
+                Steps("What happens next", ["Choose **Shortcuts**, then **Add Shortcut**.", "Open **LifeHub** in the Shortcuts app and tap **Edit**.", "In each of the three boxes, tap the small blue arrow and switch on **Automation**."])
+                DisclosureGroup(isExpanded: $byHand) { byHandSteps.padding(.top, 20) } label: { Text("Build it by hand instead").font(.system(size: 16, weight: .medium)).foregroundStyle(Ink.text) }.tint(Ink.quiet)
+            } else {
+                byHandSteps
+                MainButton("Open Shortcuts") { openURL(URL(string: "shortcuts://create-shortcut")!) }
+            }
+            Part("Group chats") {
+                Field(label: "Your name in chats", example: "The name people use for you", text: $name)
+                Hairline()
+                Quiet("A group message counts only when it mentions you.")
+            }
+            Part("What LifeHub leaves alone") { Quiet("One-time codes, reactions, promotions and messages from companies. It never replies or sends anything.") }
+        }
+        .onAppear { name = hub.screen?.settings.ownNames.joined(separator: ", ") ?? "" }
+        .onDisappear { hub.act(["do": "settings", "settings": ["ownNames": name.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }]]) }
+    }
+
+    private var byHandSteps: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            Steps("WhatsApp, Teams and mail", [
+                "In **Shortcuts**, tap **+**, then **Edit**, **Automation**, **Notification**.",
+                "Tap **App** and choose WhatsApp. The small **+** beside it adds Teams, Outlook and others.",
+                "Search for **Read Notification** and add the one from LifeHub.",
+                "Tap **Text**, then **Select Variable**, then **Notification**. Tap it once more and choose **Body**.",
+                "Do the same for **Title** and choose Title, and for **App** and choose App.",
+            ])
+            Steps("Bank texts", [
+                "Make a second shortcut with **Automation**, then **Message**.",
+                "Tap **Sender**, change it to **Message**, and type the letter **a**. Every bank text has one.",
+                "Add **Read Message** from LifeHub. Set **Message** to Message, then **Content**. Set **Sender** to Message, then **Sender**.",
+            ])
+            Steps("Clearing what you’ve read", [
+                "Make a third with **Automation**, then **App**. Choose WhatsApp and Teams, and change **Opened** to **Closed**.",
+                "Add **Mark App as Read** from LifeHub and set **App** to App.",
+            ])
+        }
+    }
 }
 
 private struct CalendarSetup: View {
@@ -164,18 +214,18 @@ private struct CalendarSetup: View {
                         if ok { await hub.refresh(force: true) }
                     }
                 }
-                if refused { Panel { Quiet("Calendars are switched off for LifeHub. Turn on Full Access in Settings."); Hairline(inset: 14); PanelButton("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) } } }
+                if refused { Part { Quiet("Calendars are switched off for LifeHub. Turn on Full Access in Settings."); Hairline(); TextButton("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) } } }
             }
             ForEach(accounts) { account in
-                Panel(title: account.name) {
+                Part(account.name) {
                     ForEach(Array(account.calendars.enumerated()), id: \.element.id) { i, c in
-                        if i > 0 { Hairline(inset: 14) }
+                        if i > 0 { Hairline() }
                         Toggle(c.name, isOn: Binding(get: { !CalendarReader.hidden.contains(c.id) }, set: { on in
                             if on { CalendarReader.hidden.remove(c.id) } else { CalendarReader.hidden.insert(c.id) }
                             accounts = CalendarReader.accounts()
                             Task { await CalendarReader.update(); hub.load(); Store.reloadWidgets() }
                         }))
-                        .font(.system(size: 16)).tint(Palette.accent).padding(.horizontal, 14).padding(.vertical, 9)
+                        .font(.system(size: 16)).tint(Ink.on).padding(.vertical, 9)
                     }
                 }
             }
@@ -189,14 +239,14 @@ private struct HealthSetup: View {
     @Environment(HubModel.self) private var hub
     @State private var on = HealthReader.isOn
     var body: some View {
-        SetupFrame(title: "Apple Health", intro: "LifeHub reads your steps, activity and sleep. It never writes anything to Health.") {
+        SetupFrame(title: "Apple Health", intro: "LifeHub reads your steps and sleep. It never writes anything to Health.") {
             if on {
-                Panel { Quiet(hub.screen?.health.steps == nil ? "Connected, but there are no steps for today. If that looks wrong, open Health, tap your picture, then Apps, then LifeHub, and switch everything on." : "Connected. Steps and sleep update through the day.") }
+                Part { Quiet(hub.screen?.health.steps == nil ? "Connected, but there are no steps for today. If that looks wrong, open Health, tap your picture, then Apps, then LifeHub, and switch everything on." : "Connected. Steps and sleep update through the day.") }
             } else {
                 MainButton("Connect Apple Health") { Task { on = await HealthReader.ask(); await hub.refresh(force: true) } }
-                Quiet("Tap Turn On All on the next screen, then Allow.")
+                Steps("On the next screens", ["Tap **Select All**, scroll down and tap **Continue**.", "Choose **Past 30 Days and Future Data**, then tap **Allow**."])
             }
-            Panel(title: "Sleep") { Quiet("Without an Apple Watch, your iPhone records sleep only if a Sleep schedule is on in Health.") }
+            Part("Sleep") { Quiet("Without an Apple Watch, your iPhone records sleep only if a Sleep schedule is on in Health.") }
         }
     }
 }
@@ -208,7 +258,7 @@ private struct HoldingsSetup: View {
         SetupFrame(title: "Zerodha", intro: "Import your holdings once. After that LifeHub gets the official closing prices every evening, from AMFI for funds and from NSE and BSE for shares.") {
             Steps(nil, ["In the **Kite** app, tap your user ID at the bottom right.", "Under **Console**, tap **Portfolio**, then **Holdings**.", "Tap the **XLSX** download and save it to **Files**.", "Come back and tap **Choose the file**."])
             MainButton("Choose the file") { picking = true }
-            Panel(title: "Keeping it current") { Quiet("When a SIP goes through, the fund house texts you the units, and LifeHub adds them. After you buy or sell shares, import the file again.") }
+            Part("Keeping it current") { Quiet("When a SIP goes through, the fund house texts you the units, and LifeHub adds them. After you buy or sell shares, import the file again.") }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [UTType("org.openxmlformats.spreadsheetml.sheet") ?? .data, .commaSeparatedText, .spreadsheet]) { result in
             if case .success(let url) = result { hub.importHoldings(url) }
@@ -222,7 +272,7 @@ private struct WeatherSetup: View {
     var body: some View {
         SetupFrame(title: "Weather and air", intro: "LifeHub asks Open-Meteo for the weather and air quality near you. It sends only a rough position, to about 10 km.") {
             if on, let air = hub.screen?.health.air {
-                Panel { Line(symbol: "aqi.medium", colour: Palette.area("work"), title: air.place.isEmpty ? "Where you are" : air.place, note: air.temp.map { "\(Int($0.rounded()))°" }, value: air.aqi.map { "AQI \($0)" }) }
+                Part { Line(symbol: "aqi.medium", title: air.place.isEmpty ? "Where you are" : air.place, note: air.temp.map { "\(Int($0.rounded()))°" }, value: air.aqi.map { "AQI \($0)" }) }
             } else {
                 MainButton("Use my location") { Task { on = await PlaceFinder.shared.ask(); await hub.refresh(force: true) } }
             }
@@ -241,15 +291,15 @@ private struct GmailSetup: View {
     var body: some View {
         SetupFrame(title: "Gmail", intro: "Shows people whose mail you haven’t opened in the last three days. LifeHub reads senders and subjects only, and never marks anything as read.") {
             if !accounts.isEmpty {
-                Panel(title: "Connected") {
-                    Rows(items: accounts.map { Account(id: $0) }, inset: 14) { a in
-                        HStack { Text(a.id).font(.system(size: 16)).foregroundStyle(Palette.ink); Spacer(); Button("Remove", role: .destructive) { Gmail.remove(a.id); accounts = Gmail.accounts; hub.load() }.font(.system(size: 15)) }.padding(14)
+                Part("Connected") {
+                    Rows(items: accounts.map { Account(id: $0) }, inset: 0) { a in
+                        HStack { Text(a.id).font(.system(size: 16)).foregroundStyle(Ink.text); Spacer(); Button("Remove", role: .destructive) { Gmail.remove(a.id); accounts = Gmail.accounts; hub.load() }.font(.system(size: 15)) }.padding(.vertical, 14)
                     }
                 }
             }
-            Panel(title: accounts.isEmpty ? "Add an account" : "Add another account") {
+            Part(accounts.isEmpty ? "Add an account" : "Add another account") {
                 Field(label: "Gmail address", example: "you@gmail.com", text: $address)
-                Hairline(inset: 14)
+                Hairline()
                 Field(label: "App password", example: "", secret: true, text: $password)
             }
             if let problem { Quiet(problem) }
@@ -258,10 +308,10 @@ private struct GmailSetup: View {
                 Task { problem = await Gmail.add(address, password: password); busy = false; if problem == nil { address = ""; password = "" }; accounts = Gmail.accounts; hub.load() }
             }
             .disabled(address.isEmpty || password.isEmpty)
-            Panel(title: "What an app password is") {
+            Part("What an app password is") {
                 Quiet("It’s a 16-letter password that Google makes for one app. You need 2-Step Verification switched on. It stays in this iPhone’s Keychain, and you can cancel it on the same page at any time. Work accounts often don’t allow them.")
-                Hairline(inset: 14)
-                Link(destination: URL(string: "https://myaccount.google.com/apppasswords")!) { Text("Make one at Google").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+                Hairline()
+                Link(destination: URL(string: "https://myaccount.google.com/apppasswords")!) { Text("Make one at Google").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14) }
             }
         }
     }
@@ -279,20 +329,20 @@ private struct ToolSetup: View {
     var body: some View {
         SetupFrame(title: tool.name, intro: "\(Connection.tools.first { $0.id == tool.id }?.brings ?? ""), counted by due date. LifeHub only reads.") {
             if on {
-                Panel {
+                Part {
                     Quiet(hub.screen?.work.first { $0.id == tool.id }?.text ?? "Connected.")
-                    Hairline(inset: 14)
-                    Button("Disconnect", role: .destructive) { tool.disconnect(); on = false; hub.load() }.font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                    Hairline()
+                    Button("Disconnect", role: .destructive) { tool.disconnect(); on = false; hub.load() }.font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14)
                 }
             } else {
-                Panel {
+                Part {
                     Quiet(tool.help.text)
-                    Hairline(inset: 14)
-                    Link(destination: URL(string: tool.help.link)!) { Text("Open \(tool.name)").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+                    Hairline()
+                    Link(destination: URL(string: tool.help.link)!) { Text("Open \(tool.name)").font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 14) }
                 }
-                Panel(title: "Then paste it here") {
+                Part("Then paste it here") {
                     ForEach(Array(tool.fields.enumerated()), id: \.element.key) { i, f in
-                        if i > 0 { Hairline(inset: 14) }
+                        if i > 0 { Hairline() }
                         Field(label: f.label, example: f.example, secret: f.secret, text: Binding(get: { values[f.key] ?? "" }, set: { values[f.key] = $0 }))
                     }
                 }
@@ -312,9 +362,9 @@ private struct ToolSetup: View {
 private struct WidgetHelp: View {
     var body: some View {
         SetupFrame(title: "Add the widgets", intro: "The large one is the best place to start. It shows your whole day at once.") {
-            Steps("Home Screen", ["Hold an empty spot until the icons move.", "Tap **Edit** at the top left, then **Add Widget**.", "Search for **LifeHub** and swipe to the large size.", "Tap **Add Widget**, then **Done**."])
-            Steps("Lock Screen", ["Hold the Lock Screen, then tap **Customize**.", "Tap the space under the clock.", "Choose **LifeHub**."])
-            Panel(title: "Siri") { Quiet("Say “Log a meal in LifeHub”, “Log cash in LifeHub” or “Add a task in LifeHub”.") }
+            Steps("Home Screen", ["Hold an empty spot until the icons move.", "Tap the button at the top left, then **Add Widget**.", "Search for **LifeHub** and swipe to the large size.", "Tap **Add Widget**, then **Done**."])
+            Steps("Lock Screen", ["Hold the Lock Screen, then tap **Customise**.", "Tap **Add Widgets**, or the widgets that are there.", "Choose **LifeHub** and tap the one you like."])
+            Part("Siri") { Quiet("Say “Log a meal in LifeHub”, “Log cash in LifeHub” or “Add a task in LifeHub”.") }
         }
     }
 }
@@ -357,7 +407,7 @@ private struct SettingsPage: View {
                     Button("Delete everything in LifeHub", role: .destructive) { deleting = true }
                 }
             }
-            .scrollContentBackground(.hidden).background(Palette.page).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+            .tint(Ink.on).scrollContentBackground(.hidden).background(Ink.page).navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .onAppear { name = s.settings.ownNames.joined(separator: ", "); accounts = s.settings.ownAccounts.joined(separator: ", ") }
             .onDisappear { set(["ownNames": words(name), "ownAccounts": words(accounts)]) }
             .confirmationDialog("Delete all payments, meals, tasks and holdings from LifeHub? This can’t be undone.", isPresented: $deleting, titleVisibility: .visible) { Button("Delete everything", role: .destructive) { Store.deleteEverything(); hub.load() } }

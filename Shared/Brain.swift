@@ -5,19 +5,24 @@ import JavaScriptCore
 final class Brain: @unchecked Sendable {
     static let shared = Brain()
     private let lock = NSLock()
-    private let engine: JSValue?
+    private var engine: JSValue?
+    /// iOS closes a widget that uses more than about 30 MB, so there the engine is let go after each use.
+    private let keeps = Bundle.main.bundleURL.pathExtension != "appex"
 
-    private init() {
-        let context = JSContext()
-        let file = Bundle(for: Brain.self).url(forResource: "brain", withExtension: "js")
-        if let file, let source = try? String(contentsOf: file, encoding: .utf8) { context?.evaluateScript(source) }
-        engine = context?.objectForKeyedSubscript("LifeHub")
+    private func start() -> JSValue? {
+        guard let context = JSContext(), let file = Bundle(for: Brain.self).url(forResource: "brain", withExtension: "js"), let source = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        context.evaluateScript(source)
+        return context.objectForKeyedSubscript("LifeHub")
     }
 
     func call(_ name: String, _ arguments: [Any]) -> String? {
         lock.withLock {
-            guard let result = engine?.invokeMethod(name, withArguments: arguments), result.isString else { return nil }
-            return result.toString()
+            autoreleasepool {
+                let running = engine ?? start()
+                if keeps { engine = running }
+                guard let result = running?.invokeMethod(name, withArguments: arguments), result.isString else { return nil }
+                return result.toString()
+            }
         }
     }
 }

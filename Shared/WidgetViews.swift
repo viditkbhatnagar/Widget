@@ -2,140 +2,171 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
+/// The backdrop behind every widget: nearly black, or nearly white.
+struct WidgetGround: View {
+    var body: some View { LinearGradient(colors: [.pair(0xFBFBFC, 0x17191C), .pair(0xE9EBEE, 0x090A0B)], startPoint: .top, endPoint: .bottom) }
+}
+
 private struct DateLine: View {
     let screen: HubScreen
-    var body: some View {
-        HStack(spacing: 5) {
-            Text("\(String(screen.weekday.prefix(3))) \(screen.date)").fontWeight(.semibold)
-            if let air = screen.health.air?.aqi { Text("AQI \(air)").opacity(0.8) }
-        }
-        .font(.system(size: 12, weight: .medium)).lineLimit(1)
-    }
+    var body: some View { Text("\(String(screen.weekday.prefix(3))) \(screen.date)").font(.system(size: 12, weight: .semibold)).foregroundStyle(QuietInk()) }
 }
 
-private struct GroundTile: View {
-    let tile: HubScreen.Tile
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: Palette.symbol(area: tile.area)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.area(tile.area))
-                .frame(width: 26, height: 26).background(Palette.area(tile.area).opacity(0.13), in: RoundedRectangle(cornerRadius: 8)).widgetAccentable()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tile.value).font(.system(size: 14, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
-                Text(tile.note).font(.system(size: 11)).foregroundStyle(Palette.quiet)
-            }
-            .lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine).accessibilityLabel("\(tile.label): \(tile.value), \(tile.note)")
-    }
+/// A figure that opens its own page in the app.
+private struct FigureLink: View {
+    let tile: HubScreen.Tile, size: CGFloat
+    var body: some View { Link(destination: URL(string: "lifehub://area/\(tile.area)")!) { FigureView(tile: tile, size: size) } }
 }
 
-enum WidgetLayout { static let largeSky: CGFloat = 0.5, mediumSky: CGFloat = 0.66 }
-
-/// Sky above, ground below, and the day on the line between them.
-struct LargeHubView: View {
+/// The dial by itself.
+struct SmallHubView: View {
     let screen: HubScreen
     var body: some View {
-        GeometryReader { space in
-            VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack { DateLine(screen: screen); Spacer(); Link(destination: URL(string: "lifehub://add")!) { Image(systemName: "plus").font(.system(size: 13, weight: .bold)).frame(width: 28, height: 28).background(.white.opacity(0.22), in: Circle()) }.accessibilityLabel("Add something") }
-                    Text(screen.headline).font(.system(size: 19, weight: .semibold)).lineSpacing(1).lineLimit(4).minimumScaleFactor(0.75).padding(.top, 4)
-                    Roots(roots: screen.roots).opacity(0.85).padding(.top, 6)
-                    Spacer(minLength: 6)
-                    DayStrip(strip: screen.strip)
-                }
-                .foregroundStyle(.white).padding(.horizontal, 16).padding(.top, 13).padding(.bottom, 9)
-                .frame(height: space.size.height * WidgetLayout.largeSky)
-                VStack(alignment: .leading, spacing: 0) {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], alignment: .leading, spacing: 11) {
-                        ForEach(screen.tiles) { GroundTile(tile: $0) }
-                    }
-                    Spacer(minLength: 4)
-                    if let alert = screen.alert {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: Palette.symbol(root: screen.alertRoots.first ?? "")).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.warn).widgetAccentable()
-                            Text(alert).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(2).minimumScaleFactor(0.85)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.top, 13).padding(.bottom, 12)
-            }
+        GeometryReader { g in
+            let size = min(g.size.width, g.size.height) - 14
+            DialView(strip: screen.strip, small: true) { DialMiddle(middle: screen.middle, size: size) }.frame(width: size, height: size).position(x: g.size.width / 2, y: g.size.height / 2)
         }
     }
 }
 
 struct MediumHubView: View {
     let screen: HubScreen
-    private var tiles: [HubScreen.Tile] { ["work", "expenses", "health", "investments"].compactMap { area in screen.tiles.first { $0.area == area } } }
     var body: some View {
-        GeometryReader { space in
-            VStack(spacing: 0) {
+        GeometryReader { g in
+            let size = g.size.height - 22
+            HStack(spacing: 14) {
+                DialView(strip: screen.strip, small: true) { DialMiddle(middle: screen.middle, size: size) }.frame(width: size, height: size)
                 VStack(alignment: .leading, spacing: 0) {
                     DateLine(screen: screen)
-                    Text(screen.headline).font(.system(size: 15.5, weight: .semibold)).lineLimit(3).minimumScaleFactor(0.78).padding(.top, 3)
-                    Spacer(minLength: 4)
-                    DayStrip(strip: screen.strip, showHours: false)
+                    Text(screen.lead).font(.system(size: 17, weight: .semibold)).tracking(-0.2).foregroundStyle(Ink.text).lineLimit(4).minimumScaleFactor(0.78).padding(.top, 5)
+                    Spacer(minLength: 6)
+                    HStack(spacing: 10) { ForEach([1, 2], id: \.self) { FigureLink(tile: screen.tiles[$0], size: 14) } }
                 }
-                .foregroundStyle(.white).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 9)
-                .frame(height: space.size.height * WidgetLayout.mediumSky)
-                HStack(spacing: 0) {
-                    ForEach(tiles) { tile in
-                        VStack(spacing: 3) {
-                            Image(systemName: Palette.symbol(area: tile.area)).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.area(tile.area)).widgetAccentable()
-                            Text(short(tile)).font(.system(size: 12.5, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity).accessibilityElement(children: .ignore).accessibilityLabel("\(tile.label): \(tile.value)")
-                    }
-                }
-                .padding(.horizontal, 10).frame(maxHeight: .infinity)
+                .padding(.vertical, 5)
             }
+            .padding(.leading, 11).padding(.trailing, 16).padding(.vertical, 11)
         }
     }
-    private func short(_ tile: HubScreen.Tile) -> String { tile.value.replacing(" today", with: "").replacing(" left", with: "") }
 }
 
-struct SmallHubView: View {
+struct LargeHubView: View {
     let screen: HubScreen
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DateLine(screen: screen)
-            Text(screen.headline).font(.system(size: 14.5, weight: .semibold)).lineLimit(5).minimumScaleFactor(0.72).padding(.top, 4)
-            Spacer(minLength: 4)
-            if let next = screen.next {
-                Text(next.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                Text(next.time).font(.system(size: 11)).opacity(0.85).lineLimit(1).padding(.bottom, 5)
+        GeometryReader { g in
+            let size = g.size.height * 0.535
+            VStack(alignment: .leading, spacing: 0) {
+                DialView(strip: screen.strip) { DialMiddle(middle: screen.middle, size: size) }.frame(width: size, height: size).frame(maxWidth: .infinity)
+                    .overlay(alignment: .topLeading) { DateLine(screen: screen).padding(.top, 3) }
+                    .overlay(alignment: .topTrailing) {
+                        Link(destination: URL(string: "lifehub://add")!) { Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(QuietInk()).frame(width: 30, height: 30, alignment: .topTrailing) }.accessibilityLabel("Add something")
+                    }
+                Text(screen.lead).font(.system(size: 18, weight: .semibold)).tracking(-0.25).foregroundStyle(Ink.text).lineLimit(2).minimumScaleFactor(0.8).padding(.top, 11)
+                Spacer(minLength: 8)
+                VStack(spacing: 11) {
+                    HStack(spacing: 10) { ForEach(screen.tiles.prefix(3)) { FigureLink(tile: $0, size: 15.5) } }
+                    HStack(spacing: 10) { ForEach(screen.tiles.suffix(3)) { FigureLink(tile: $0, size: 15.5) } }
+                }
             }
-            DayStrip(strip: screen.strip, showHours: false)
+            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 16)
         }
-        .foregroundStyle(.white).padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The largest size: the dial, the line, another worth knowing, all six figures and what there is to do.
+struct FullHubView: View {
+    let screen: HubScreen
+    private var busy: Bool { !screen.replies.isEmpty || !screen.tasks.isEmpty }
+    var body: some View {
+        GeometryReader { g in
+            let size = g.size.height * 0.395
+            VStack(alignment: .leading, spacing: 0) {
+                DialView(strip: screen.strip) { DialMiddle(middle: screen.middle, size: size) }.frame(width: size, height: size).frame(maxWidth: .infinity)
+                    .overlay(alignment: .topLeading) { DateLine(screen: screen).padding(.top, 3) }
+                    .overlay(alignment: .topTrailing) {
+                        Link(destination: URL(string: "lifehub://add")!) { Image(systemName: "plus").font(.system(size: 16, weight: .medium)).foregroundStyle(QuietInk()).frame(width: 32, height: 32, alignment: .topTrailing) }.accessibilityLabel("Add something")
+                    }
+                Text(screen.lead).font(.system(size: 20, weight: .semibold)).tracking(-0.3).foregroundStyle(Ink.text).lineLimit(2).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                ForEach(screen.signals.dropFirst().prefix(busy ? 1 : 3)) { s in
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        Image(systemName: Ink.symbol(root: s.roots.first ?? "")).font(.system(size: 13, weight: .light)).foregroundStyle(QuietInk()).frame(width: 18)
+                        Text(s.lead).font(.system(size: 14, weight: .medium)).foregroundStyle(Ink.text).lineLimit(2).minimumScaleFactor(0.9)
+                    }
+                    .padding(.top, 8)
+                }
+                Spacer(minLength: 8)
+                VStack(spacing: 12) {
+                    HStack(spacing: 10) { ForEach(screen.tiles.prefix(3)) { FigureLink(tile: $0, size: 16) } }
+                    HStack(spacing: 10) { ForEach(screen.tiles.suffix(3)) { FigureLink(tile: $0, size: 16) } }
+                }
+                if busy {
+                    Rectangle().fill(Ink.line).frame(height: 1).padding(.top, 13).padding(.bottom, 5)
+                    TodoHubView(screen: screen, rows: 2, title: false).frame(height: 80)
+                }
+            }
+            .padding(.horizontal, 20).padding(.top, 15).padding(.bottom, busy ? 9 : 19)
+        }
+    }
+}
+
+/// The dial on the Lock Screen: the same ring, drawn in one colour.
+struct LockDial: View {
+    let screen: HubScreen
+    private var middle: [String] { screen.middle.big.split(separator: " ").map(String.init) }
+    var body: some View {
+        ZStack {
+            Canvas { context, size in
+                let width = min(size.width, size.height) * 0.1, r = (min(size.width, size.height) - width) / 2 - 1.5, c = CGPoint(x: size.width / 2, y: size.height / 2)
+                func arc(_ from: Double, _ to: Double, _ light: Double, _ share: Double = 1) {
+                    context.stroke(Path { $0.addArc(center: c, radius: r, startAngle: DialShape.angle(from), endAngle: DialShape.angle(to), clockwise: false) }, with: .color(.white.opacity(light)), style: StrokeStyle(lineWidth: width * share, lineCap: .butt))
+                }
+                arc(0, 1, 0.2)
+                for s in screen.strip.sleep { arc(s.from, s.to, 0.42) }
+                for call in screen.strip.calls { arc(call.from, max(call.to, call.from + 0.02), call.to <= screen.strip.now ? 0.5 : 1) }
+                let a = DialShape.angle(screen.strip.now).radians
+                func point(_ far: Double) -> CGPoint { CGPoint(x: c.x + cos(a) * far, y: c.y + sin(a) * far) }
+                let hand = Path { $0.move(to: point(r - width * 1.35)); $0.addLine(to: point(r + width * 0.5)) }
+                // A gap around the hand keeps it clear of whatever it passes over
+                context.blendMode = .clear
+                context.stroke(hand, with: .color(.black), style: StrokeStyle(lineWidth: width * 1.35, lineCap: .round))
+                context.blendMode = .normal
+                context.stroke(hand, with: .color(.white), style: StrokeStyle(lineWidth: width * 0.52, lineCap: .round))
+            }
+            .widgetAccentable()
+            VStack(spacing: -1.5) {
+                Text(middle.first ?? "").font(.figure((middle.first?.count ?? 0) > 2 ? 13 : 20, .bold))
+                Text(middle.count > 1 ? middle[1] : String(screen.middle.small.prefix(3))).font(.system(size: 10, weight: .semibold))
+            }
+            .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 11)
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(screen.middle.small), \(screen.middle.big)")
     }
 }
 
 /// People to answer and things to do, ticked off without opening the app.
 struct TodoHubView: View {
     let screen: HubScreen
-    var rows = 4
-    private struct Line: Identifiable { let id, title, note, symbol: String; let isReply, canTick: Bool }
+    var rows = 3
+    var title = true
+    private struct Line: Identifiable { let id, title, note: String; let isReply, canTick: Bool }
     private var lines: [Line] {
-        screen.replies.map { Line(id: $0.id, title: "Reply to \($0.who)", note: $0.app, symbol: "bubble.left.fill", isReply: true, canTick: true) }
-            + screen.tasks.map { Line(id: $0.id, title: $0.title, note: $0.note ?? "", symbol: "circle", isReply: false, canTick: !$0.isReminder) }
+        screen.replies.map { Line(id: $0.id, title: "Reply to \($0.who)", note: $0.app, isReply: true, canTick: true) }
+            + screen.tasks.map { Line(id: $0.id, title: $0.title, note: $0.note ?? "", isReply: false, canTick: !$0.isReminder) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("To do").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent).widgetAccentable(); Spacer(); Text(lines.isEmpty ? "" : "\(lines.count)").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Palette.quiet) }
+            if title { HStack { Text("To do"); Spacer(); if !lines.isEmpty { Text("\(lines.count)") } }.font(.system(size: 12, weight: .semibold)).foregroundStyle(QuietInk()) }
             if lines.isEmpty {
-                Spacer(); Text("Nothing waiting. Share a message to LifeHub to add one.").font(.system(size: 13)).foregroundStyle(Palette.quiet); Spacer()
+                Spacer(); Text("Nothing is waiting for you.").font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.text); Spacer()
             } else {
                 ForEach(lines.prefix(rows)) { line in
-                    HStack(spacing: 9) {
+                    HStack(spacing: 10) {
                         if line.canTick {
-                            Button(intent: TickIntent(line.id, isReply: line.isReply)) { Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(Palette.quiet).frame(width: 26, height: 30).contentShape(Rectangle()) }
+                            Button(intent: TickIntent(line.id, isReply: line.isReply)) { Image(systemName: "circle").font(.system(size: 19, weight: .light)).foregroundStyle(QuietInk()).frame(width: 24, height: 32).contentShape(Rectangle()) }
                                 .buttonStyle(.plain).accessibilityLabel("Tick off \(line.title)")
-                        } else { Image(systemName: "bell").font(.system(size: 14)).foregroundStyle(Palette.quiet).frame(width: 26, height: 30) }
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(line.title).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Palette.ink)
-                            if !line.note.isEmpty { Text(line.note).font(.system(size: 11)).foregroundStyle(Palette.quiet) }
+                        } else { Image(systemName: "bell").font(.system(size: 14, weight: .light)).foregroundStyle(QuietInk()).frame(width: 24, height: 32) }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.title).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(Ink.text)
+                            if !line.note.isEmpty { Text(line.note).font(.system(size: 11.5)).foregroundStyle(QuietInk()) }
                         }
                         .lineLimit(1)
                         Spacer(minLength: 0)
@@ -145,26 +176,25 @@ struct TodoHubView: View {
                 if lines.count < rows { Spacer(minLength: 0) }
             }
         }
-        .padding(15).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
 struct QuickAddView: View {
-    private let items = [("Meal", "fork.knife", "food", "meal"), ("Cash", "banknote.fill", "expenses", "cash"), ("Task", "checklist", "work", "task"), ("Message", "text.bubble.fill", "messages", "message")]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
-            ForEach(items, id: \.0) { name, symbol, area, path in
-                Button(intent: OpenAddIntent(path)) {
-                    VStack(spacing: 5) {
-                        Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(Palette.area(area)).widgetAccentable()
-                        Text(name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.ink)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.area(area).opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add \(name.lowercased())")
-            }
+        VStack(spacing: 0) {
+            HStack(spacing: 0) { button("Meal", "fork.knife"); Rectangle().fill(Ink.line).frame(width: 1); button("Cash", "indianrupeesign") }
+            Rectangle().fill(Ink.line).frame(height: 1)
+            HStack(spacing: 0) { button("Task", "checklist"); Rectangle().fill(Ink.line).frame(width: 1); button("Text", "text.bubble") }
         }
-        .padding(13)
+    }
+    private func button(_ name: String, _ symbol: String) -> some View {
+        Button(intent: OpenAddIntent(name == "Text" ? "message" : name.lowercased())) {
+            VStack(spacing: 7) {
+                Image(systemName: symbol).font(.system(size: 20, weight: .light)).foregroundStyle(Ink.text).frame(height: 24).widgetAccentable()
+                Text(name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(QuietInk())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Add \(name.lowercased())")
     }
 }

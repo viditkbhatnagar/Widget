@@ -51,8 +51,11 @@ actor MailReader {
     private var number = 0
 
     func read(_ address: String, _ password: String, host: NWEndpoint.Host = "imap.gmail.com", port: NWEndpoint.Port = 993, secure: Bool = true) async throws -> [Mail] {
-        line = NWConnection(host: host, port: port, using: secure ? .tls : .tcp)
-        defer { line.cancel() }
+        let line = NWConnection(host: host, port: port, using: secure ? .tls : .tcp)
+        self.line = line
+        // Gives up after 20 seconds, however slow the network is.
+        let limit = Task { try await Task.sleep(for: .seconds(20)); line.cancel() }
+        defer { limit.cancel(); line.cancel() }
         line.start(queue: .global(qos: .utility))
         _ = try await untilLine { $0.hasPrefix("* OK") }
         func quoted(_ s: String) -> String { "\"" + s.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\"" }
@@ -77,20 +80,18 @@ actor MailReader {
         return (text.components(separatedBy: "\r\n").last { $0.hasPrefix(tag) }?.hasPrefix("\(tag) OK") ?? false, text)
     }
     private func untilLine(_ isLast: @escaping (String) -> Bool) async throws -> String {
-        let deadline = Date.now.addingTimeInterval(25)
-        while Date.now < deadline {
+        while true {
             if let text = String(data: buffer, encoding: .utf8) ?? String(data: buffer, encoding: .isoLatin1), text.hasSuffix("\r\n"), text.components(separatedBy: "\r\n").contains(where: isLast) {
                 buffer = Data()
                 return text
             }
             let more: Data = try await withCheckedThrowingContinuation { done in
-                line.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, closed, error in
-                    if let data, !data.isEmpty { done.resume(returning: data) } else { done.resume(throwing: error ?? Trouble.lost); _ = closed }
+                line.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, error in
+                    if let data, !data.isEmpty { done.resume(returning: data) } else { done.resume(throwing: error ?? Trouble.lost) }
                 }
             }
             buffer.append(more)
         }
-        throw Trouble.lost
     }
 
     // MARK: Reading the answer

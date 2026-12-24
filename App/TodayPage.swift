@@ -1,194 +1,203 @@
 import SwiftUI
 
-/// A plain white group with hairlines, used across the app.
-struct Panel<Content: View>: View {
-    var title: String?
-    @ViewBuilder let content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title { Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink).padding(.horizontal, 4).accessibilityAddTraits(.isHeader) }
-            VStack(spacing: 0) { content }.frame(maxWidth: .infinity).background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        }
-    }
-}
-struct Hairline: View { var inset: CGFloat = 56; var body: some View { Rectangle().fill(Palette.line).frame(height: 1).padding(.leading, inset) } }
-
-struct Mark: View {
-    let symbol: String; let colour: Color; var size: CGFloat = 32
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(colour).frame(width: size, height: size)
-            .background(colour.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.31, style: .continuous)).accessibilityHidden(true)
-    }
-}
-struct Line: View {
-    let symbol: String; let colour: Color; let title: String; var note: String?; var value: String?; var valueColour = Palette.ink; var noteColour = Palette.quiet; var valueSize: CGFloat = 16
-    var body: some View {
-        HStack(spacing: 12) {
-            Mark(symbol: symbol, colour: colour)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(Palette.ink)
-                if let note, !note.isEmpty { Text(note).font(.system(size: 13)).foregroundStyle(noteColour) }
-            }
-            Spacer(minLength: 8)
-            if let value { Text(value).font(.system(size: valueSize, weight: .semibold, design: .rounded)).foregroundStyle(valueColour).monospacedDigit().fixedSize() }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle()).accessibilityElement(children: .combine)
-    }
-}
-/// Rows with a hairline between each.
-struct Rows<Item: Identifiable, Row: View>: View {
-    let items: [Item]; var inset: CGFloat = 58
-    @ViewBuilder let row: (Item) -> Row
-    var body: some View { ForEach(Array(items.enumerated()), id: \.element.id) { i, item in if i > 0 { Hairline(inset: inset) }; row(item) } }
-}
-
 struct TodayPage: View {
     @Environment(HubModel.self) private var hub
+    @Environment(\.scenePhase) private var phase
+    @State private var motion = DialMotion()
+    @State private var scrub: Double?
+    @State private var line = 0
+    @Namespace private var zoom
+
+    private var live: Bool { phase == .active && hub.tab == "today" && hub.areas.isEmpty && hub.adding == nil }
 
     var body: some View {
-        NavigationStack {
+        @Bindable var hub = hub
+        NavigationStack(path: $hub.areas) {
             ScrollView {
                 if let s = hub.screen {
                     VStack(spacing: 0) {
-                        Hero(screen: s)
-                        VStack(spacing: 26) {
-                            if s.empty { GetStarted() } else { filled(s) }
+                        LiveDial(screen: s, motion: motion, active: live, scrubbed: { part in withAnimation(.snappy(duration: 0.2)) { scrub = part } }) { middle(s) }
+                            .padding(.horizontal, 10)
+                            .visualEffect { dial, place in
+                                let gone = max(0, -place.frame(in: .scrollView).minY)
+                                return dial.scaleEffect(1 - gone / 1400, anchor: .bottom).opacity(1 - gone / 420).blur(radius: gone / 60)
+                            }
+                        Lines(signals: lines(s), line: $line, playing: live && scrub == nil)
+                        VStack(spacing: 34) {
+                            if s.empty { GetStarted() } else {
+                                Figures(tiles: s.tiles, zoom: zoom) { hub.show($0) }
+                                TodoPart(screen: s) { motion.celebrate() }
+                            }
                         }
-                        .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 32)
+                        .padding(.horizontal, 22).padding(.top, 26).padding(.bottom, 40)
                     }
                 }
             }
-            .ignoresSafeArea(edges: .top).background(Palette.page).refreshable { await hub.refresh(force: true) }
+            .scrollIndicators(.hidden).background(PageGround())
+            .refreshable { await hub.refresh(force: true) }
+            .navigationTitle(hub.screen.map { "\($0.weekday) \($0.date) \($0.month)" } ?? "").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Add", systemImage: "plus") { hub.adding = .meal } } }
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .navigationDestination(for: String.self) { AreaPage(area: $0).navigationTransition(.zoom(sourceID: $0, in: zoom)) }
         }
+        .onChange(of: line) { light(nudge: true) }
+        .onChange(of: hub.screen?.signals) { line = 0; light(nudge: false) }
+        .onChange(of: hub.busy) { _, busy in motion.spin(busy) }
+        .onChange(of: hub.done) { motion.celebrate() }
+        .onAppear { light(nudge: false) }
     }
 
-    @ViewBuilder private func filled(_ s: HubScreen) -> some View {
-        if s.signals.count > 1 {
-            Panel(title: "Worth knowing") {
-                Rows(items: Array(s.signals.dropFirst())) { signal in
-                    HStack(alignment: .top, spacing: 12) {
-                        Mark(symbol: Palette.symbol(root: signal.roots.first ?? ""), colour: Palette.area(signal.area))
-                        Text(signal.text).font(.system(size: 15.5)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 11)
-                }
-            }
-        }
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-            ForEach(s.tiles) { tile in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) { Mark(symbol: Palette.symbol(area: tile.area), colour: Palette.area(tile.area), size: 28); Text(tile.label).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.quiet) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tile.value).font(.system(size: 19, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
-                        Text(tile.note).font(.system(size: 13)).foregroundStyle(Palette.quiet)
-                    }
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                }
-                .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Palette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous)).accessibilityElement(children: .combine)
-            }
-        }
-        if !s.replies.isEmpty || !s.tasks.isEmpty || !s.mail.allSatisfy(\.waiting.isEmpty) {
-            Panel(title: "To do") {
-                Rows(items: s.replies, inset: 52) { r in
-                    Tick(title: "Reply to \(r.who)", note: "\(r.app)\(r.when.map { ", \($0.lowercased())" } ?? ""): \(r.text)") { hub.act(["do": "remove", "kind": "reply", "id": r.id]) }
-                }
-                if !s.replies.isEmpty && !s.tasks.isEmpty { Hairline(inset: 52) }
-                Rows(items: s.tasks, inset: 52) { t in
-                    if t.isReminder { Line(symbol: "bell.fill", colour: Palette.quiet, title: t.title, note: t.note) } else { Tick(title: t.title, note: nil) { hub.act(["do": "finish", "id": t.id]) } }
-                }
-                ForEach(s.mail.filter { !$0.waiting.isEmpty }) { box in
-                    ForEach(Array(box.waiting.enumerated()), id: \.offset) { _, m in Hairline(); Line(symbol: "envelope.fill", colour: Palette.area("messages"), title: m.who, note: m.subject) }
-                }
-            }
-        }
-        if !s.calls.isEmpty || !s.tomorrow.isEmpty || !s.trips.isEmpty { schedule(s) }
-        if !s.work.isEmpty { Panel(title: "Work tools") { Rows(items: s.work) { Line(symbol: "briefcase.fill", colour: Palette.area("work"), title: $0.name, note: $0.text) } } }
-        if !s.food.meals.isEmpty {
-            Panel(title: "Food") {
-                Rows(items: s.food.meals) { m in
-                    Line(symbol: "fork.knife", colour: Palette.area("food"), title: m.what, note: m.time, value: m.kcal.map { "\($0) kcal" })
-                        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { hub.act(["do": "remove", "kind": "meal", "id": m.id]) } }
-                }
-            }
-        }
-        if s.health.week.contains(where: { $0.steps > 0 }) { StepsCard(health: s.health) }
+    private func lines(_ s: HubScreen) -> [HubScreen.Signal] {
+        s.signals.isEmpty ? [.init(id: "quiet", text: s.headline, lead: s.lead, more: s.more, roots: [], area: "work")] : Array(s.signals.prefix(6))
     }
 
-    private func schedule(_ s: HubScreen) -> some View {
-        Panel(title: "Calendar") {
-            let days = [("Today", s.calls), ("Tomorrow", s.tomorrow)].filter { !$0.1.isEmpty }
-            ForEach(days, id: \.0) { name, calls in
-                Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.quiet).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.top, 12)
-                ForEach(Array(calls.enumerated()), id: \.offset) { _, c in
-                    HStack(spacing: 12) {
-                        RoundedRectangle(cornerRadius: 2).fill(c.now ? Palette.good : Palette.area("work")).frame(width: 4, height: 34)
-                        VStack(alignment: .leading, spacing: 2) { Text(c.title).font(.system(size: 16, weight: .medium)); Text("\(c.time), \(c.calendar)").font(.system(size: 13)).foregroundStyle(Palette.quiet) }.lineLimit(1)
-                        Spacer(minLength: 0)
+    /// The parts of the dial that the current line comes from stay lit. The rest step back.
+    private func light(nudge: Bool) {
+        guard let s = hub.screen, lines(s).indices.contains(line) else { return }
+        var kinds: Set<DialMotion.Kind> = []
+        for root in lines(s)[line].roots {
+            switch root {
+            case "sleep": kinds.insert(.sleep)
+            case "calendar", "work": kinds.formUnion([.call, .free])
+            case "food": kinds.insert(.spot)
+            case "expenses": kinds.insert(.payment)
+            case "trips": kinds.formUnion([.spot, .call])
+            case "steps", "weather": kinds.insert(.free)
+            default: break
+            }
+        }
+        motion.lit = kinds.isEmpty ? nil : kinds
+        if nudge { motion.nudge() }
+    }
+
+    @ViewBuilder private func middle(_ s: HubScreen) -> some View {
+        let now = scrub.map { part in moment(s, part) } ?? (s.middle.big, s.middle.small)
+        VStack(spacing: 5) {
+            Text(now.0).font(.figure(scrub == nil ? 35 : 33)).foregroundStyle(Ink.text).contentTransition(.numericText()).monospacedDigit()
+            Text(now.1).font(.system(size: 15, weight: .medium)).foregroundStyle(scrub == nil ? Ink.quiet : Ink.nowText)
+        }
+        .lineLimit(1).minimumScaleFactor(0.5)
+    }
+    /// The time under the finger, and what is on the dial there.
+    private func moment(_ s: HubScreen, _ part: Double) -> (String, String) {
+        let clock = clockText(part, step: 5)
+        let spot = s.moments.filter { $0.from == $0.to }.min { abs($0.from - part) < abs($1.from - part) }
+        if let spot, abs(spot.from - part) < 0.008 { return (clock, spot.note.isEmpty ? spot.title : "\(spot.title), \(spot.note)") }
+        if let span = s.moments.first(where: { $0.from != $0.to && $0.from <= part && $0.to >= part }) { return (clock, span.title) }
+        return (clock, part > s.strip.now ? "Nothing planned" : "Nothing noted")
+    }
+}
+
+/// The lines worth knowing, one at a time. They move on by themselves until a finger takes over.
+private struct Lines: View {
+    let signals: [HubScreen.Signal]
+    @Binding var line: Int
+    let playing: Bool
+    @State private var shown: Int? = 0
+    @State private var held = false
+    @State private var progress = 0.0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(signals.enumerated()), id: \.offset) { i, s in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(s.lead).font(.system(size: 27, weight: .semibold)).tracking(-0.6).lineSpacing(1).foregroundStyle(Ink.text).lineLimit(3).minimumScaleFactor(0.8)
+                            if let more = s.more { Text(more).font(.system(size: 16)).foregroundStyle(Ink.quiet).lineLimit(2) }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .topLeading).padding(.horizontal, 22).containerRelativeFrame(.horizontal, alignment: .leading)
+                        .scrollTransition(axis: .horizontal) { words, phase in words.opacity(1 - abs(phase.value)).blur(radius: abs(phase.value) * 12).offset(x: phase.value * -70) }
+                        .accessibilityElement(children: .combine)
                     }
-                    .foregroundStyle(Palette.ink).opacity(c.past ? 0.45 : 1).padding(.horizontal, 14).padding(.vertical, 8).accessibilityElement(children: .combine)
+                }
+                .scrollTargetLayout()
+            }
+            .frame(height: signals.first?.roots.isEmpty == true && signals.count == 1 ? 84 : 148).scrollTargetBehavior(.paging).scrollIndicators(.hidden).scrollPosition(id: $shown).onScrollPhaseChange { _, new in if new == .interacting { held = true } }
+            if signals.count > 1 || signals.first?.roots.isEmpty == false { HStack(spacing: 11) {
+                ForEach(signals.indices.contains(line) ? signals[line].roots : [], id: \.self) { root in
+                    Image(systemName: Ink.symbol(root: root)).font(.system(size: 17, weight: .light)).foregroundStyle(Ink.text).transition(.blurReplace).accessibilityHidden(true)
+                }
+                Spacer()
+                if signals.count > 1 {
+                    HStack(spacing: 5) {
+                        ForEach(signals.indices, id: \.self) { i in
+                            Capsule().fill(Ink.quiet.opacity(0.35)).overlay(alignment: .leading) { if i == line { Capsule().fill(Ink.text).frame(width: held || still ? 26 : 26 * progress) } }
+                                .frame(width: i == line ? 26 : 7, height: 3).clipShape(Capsule())
+                        }
+                    }
+                    .accessibilityHidden(true)
                 }
             }
-            ForEach(s.trips) { t in
+            .frame(height: 22).padding(.horizontal, 22).animation(.smooth(duration: 0.45), value: line) }
+        }
+        .arrive(0.5).padding(.top, 8)
+        .onChange(of: shown) { _, i in line = i ?? 0 }
+        .onChange(of: line) { _, i in if shown != i { shown = i } }
+        .task(id: "\(line) \(playing) \(held)") {
+            progress = 0
+            guard playing, !held, !still, signals.count > 1 else { return }
+            if line == 0 { try? await Task.sleep(for: .seconds(1.6)) }
+            withAnimation(.linear(duration: 6)) { progress = 1 }
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.8)) { shown = (line + 1) % signals.count }
+        }
+    }
+}
+
+/// Six figures, one for each part of the day. Each opens its own page.
+private struct Figures: View {
+    let tiles: [HubScreen.Tile]
+    let zoom: Namespace.ID
+    let open: (String) -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            ForEach(0..<3, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<2, id: \.self) { column in
+                        let i = row * 2 + column
+                        if column == 1 { Rectangle().fill(Ink.line).frame(width: 1) }
+                        if tiles.indices.contains(i) { cell(tiles[i], i, leading: column == 1) }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
                 Hairline()
-                Line(symbol: t.kind == "train" ? "tram.fill" : "airplane", colour: Palette.area("investments"), title: t.title, note: "\(t.when), PNR \(t.code)")
-                    .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { hub.act(["do": "remove", "kind": "trip", "id": t.id]) } }
             }
-            Color.clear.frame(height: 6)
         }
     }
-}
-
-private struct Tick: View {
-    let title: String; let note: String?; let done: () -> Void
-    @State private var ticked = false
-    var body: some View {
-        Button { withAnimation(.snappy) { ticked = true }; Task { try? await Task.sleep(for: .milliseconds(350)); withAnimation(.snappy) { done() } } } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: ticked ? "checkmark.circle.fill" : "circle").font(.system(size: 23)).foregroundStyle(ticked ? Palette.good : Palette.quiet).contentTransition(.symbolEffect(.replace))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(Palette.ink).strikethrough(ticked)
-                    if let note { Text(note).font(.system(size: 13)).foregroundStyle(Palette.quiet).lineLimit(2).multilineTextAlignment(.leading) }
+    private func cell(_ tile: HubScreen.Tile, _ i: Int, leading: Bool) -> some View {
+        Button { open(tile.area) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .top) {
+                    Rolling(text: tile.figure, delay: 0.75 + Double(i) * 0.06).font(.figure(26)).foregroundStyle(Ink.text)
+                    Spacer(minLength: 4)
+                    Image(systemName: Ink.symbol(area: tile.area)).font(.system(size: 17, weight: .light)).foregroundStyle(Ink.quiet)
                 }
-                Spacer(minLength: 0)
+                Text(tile.unit).font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.text)
+                Text(tile.note).font(.system(size: 13.5)).foregroundStyle(Ink.quiet)
             }
-            .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
+            .lineLimit(1).minimumScaleFactor(0.65).padding(.vertical, 16).padding(.leading, leading ? 16 : 0).padding(.trailing, leading ? 0 : 16).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).sensoryFeedback(.success, trigger: ticked).accessibilityHint("Ticks it off")
+        .buttonStyle(PressStyle()).matchedTransitionSource(id: tile.area, in: zoom).arrive(0.65 + Double(i) * 0.06)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(tile.label): \(tile.figure) \(tile.unit). \(tile.note)").accessibilityAddTraits(.isButton)
     }
 }
 
-private struct Hero: View {
+private struct TodoPart: View {
+    @Environment(HubModel.self) private var hub
     let screen: HubScreen
+    let ticked: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("\(screen.weekday), \(screen.date) \(screen.month)").font(.system(size: 15, weight: .medium)).opacity(0.9)
-            Text(screen.headline).font(.system(size: 28, weight: .semibold)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-            Roots(roots: screen.roots, size: 13).opacity(0.9).padding(.top, 12)
-            DayStrip(strip: screen.strip).padding(.top, 26)
-        }
-        .foregroundStyle(.white).padding(.horizontal, 20).padding(.top, 112).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .bottom) { SkyView(now: screen.strip.now).padding(.top, -600) }
-    }
-}
-
-private struct StepsCard: View {
-    let health: HubScreen.Health
-    var body: some View {
-        Panel(title: "Steps this week") {
-            let most = max(health.week.map(\.steps).max() ?? 1, 1)
-            HStack(alignment: .bottom, spacing: 10) {
-                ForEach(Array(health.week.enumerated()), id: \.offset) { _, d in
-                    VStack(spacing: 6) {
-                        Capsule().fill(Palette.area("health").opacity(d.today ? 1 : 0.32)).frame(height: max(6, 84 * CGFloat(d.steps) / CGFloat(most)))
-                        Text(d.day).font(.system(size: 12, weight: d.today ? .semibold : .regular)).foregroundStyle(d.today ? Palette.ink : Palette.quiet)
-                    }
-                    .frame(maxWidth: .infinity).accessibilityElement(children: .ignore).accessibilityLabel("\(d.day), \(d.steps) steps")
+        if !screen.replies.isEmpty || !screen.tasks.isEmpty {
+            Part("To do") {
+                Rows(items: screen.replies, inset: 40) { WaitingRow(reply: $0, title: "Reply to \($0.who)", ticked: ticked) }
+                Rows(items: screen.tasks, inset: 40) { t in
+                    if t.isReminder { Line(symbol: "bell", title: t.title, note: t.note) } else { Tick(title: t.title, note: nil) { ticked(); hub.act(["do": "finish", "id": t.id]) } }
                 }
             }
-            .frame(height: 112, alignment: .bottom).padding(16)
+            .animation(.smooth(duration: 0.4), value: screen.replies.count + screen.tasks.count).arrive(0.95)
         }
     }
 }
@@ -196,12 +205,13 @@ private struct StepsCard: View {
 private struct GetStarted: View {
     @Environment(HubModel.self) private var hub
     var body: some View {
-        Panel(title: "Start here") {
-            ForEach(Array(Connection.all.prefix(4).enumerated()), id: \.element.id) { i, c in
-                if i > 0 { Hairline() }
-                Button { hub.connect(c.id) } label: { Line(symbol: c.symbol, colour: c.colour, title: c.name, note: c.brings) }.buttonStyle(.plain)
+        VStack(alignment: .leading, spacing: 28) {
+            Part("Start here") {
+                Rows(items: Array(Connection.day.prefix(4))) { c in
+                    Button { hub.connect(c.id) } label: { Line(symbol: c.symbol, title: c.name, note: c.brings, lamp: hub.screen.flatMap { c.state($0) } != nil) }.buttonStyle(.plain)
+                }
             }
+            MainButton("See it with a sample day") { Store.isSample = true; hub.load() }
         }
-        Button("See it with a sample day") { Store.isSample = true; hub.load() }.font(.system(size: 16, weight: .medium)).buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
     }
 }

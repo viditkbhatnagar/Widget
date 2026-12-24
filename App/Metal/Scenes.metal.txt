@@ -1,0 +1,289 @@
+// The app's two 3D scenes, in Metal. The iPhone compiles this file the first time it is needed,
+// so Xcode's separate Metal download isn't.
+#include <metal_stdlib>
+using namespace metal;
+
+#define LIST constant float *
+#define PRINT_ARG , texture2d<float> sheet
+#define PRINTED(q) sheet.sample(sampler(filter::linear, address::clamp_to_zero), float2((q).x / 2.08f + 0.5f, 0.5f - (q).y / 2.08f))
+
+// The dial, drawn as a solid of metal: a ray is sent through every pixel and shaded where it lands.
+// Radii match the still picture that the widgets use.
+
+constant float TAU = 6.2831853f;
+constant float CHANNEL = 0.723f;
+
+/// Height of the surface at a distance from the middle.
+static float rise(float r) {
+    float h = 0.010f - 0.005f * saturate(1.0f - r / 0.632f);
+    float g = clamp((r - 0.7215f) / 0.0865f, -1.0f, 1.0f);
+    h = mix(h, 0.004f - 0.046f * sqrt(max(1.0f - g * g * g * g, 0.0f)), smoothstep(0.632f, 0.638f, r));
+    h = mix(h, 0.004f, smoothstep(0.804f, 0.809f, r));
+    h += 0.046f * saturate((r - 0.808f) / 0.054f);
+    h = mix(h, 0.070f, smoothstep(0.861f, 0.877f, r));
+    h -= 0.036f * pow(saturate((r - 0.970f) / 0.030f), 2.2f);
+    return h;
+}
+/// Distance to the solid. It is round, so two numbers are enough.
+static float solid(float r, float z) { return max(max((z - rise(min(r, 1.0f))) * 0.82f, r - 1.0f), -0.085f - z); }
+
+/// The room the metal reflects: a dim ceiling and three long lamps that move as the phone tilts.
+static float3 room(float3 d, float3 a, float3 b, float3 c, float sharp, float theme) {
+    float up = d.y * 0.35f + d.z * 0.65f;
+    float3 sky = mix(mix(float3(0.010f, 0.011f, 0.013f), float3(0.10f, 0.105f, 0.12f), smoothstep(-0.3f, 1.0f, up)),
+                     mix(float3(0.42f, 0.43f, 0.46f), float3(0.96f, 0.965f, 0.98f), smoothstep(-0.5f, 0.9f, up)), theme);
+    float w = mix(0.30f, 0.035f, sharp);
+    float3 lamps = float3(1.0f, 0.99f, 0.97f) * float3(smoothstep(1.0f - w, 1.0f - w * 0.35f, dot(d, a)) * 2.6f)
+                 + float3(0.72f, 0.84f, 1.0f) * float3(smoothstep(1.0f - w, 1.0f - w * 0.35f, dot(d, b)) * 1.5f)
+                 + float3(1.0f, 0.93f, 0.84f) * float3(smoothstep(1.0f - w, 1.0f - w * 0.35f, dot(d, c)) * 0.9f);
+    return sky + lamps * float3(mix(1.0f, 0.30f, theme));
+}
+/// How strongly metal turned on a lathe catches a lamp: a bright wedge towards it and one opposite.
+static float wedge(float3 along, float3 lamp, float3 eye, float tight) {
+    float3 h = normalize(lamp + eye);
+    float t = dot(along, h);
+    return pow(max(1.0f - t * t, 0.0f), tight);
+}
+static float segment(float2 p, float2 a, float2 b) {
+    float2 pa = p - a, ba = b - a;
+    float k = saturate(dot(pa, ba) / dot(ba, ba));
+    return length(pa - ba * float2(k));
+}
+
+/// `marks` holds five numbers for each mark: where it starts, where it ends, its kind, how bright it is, and how much of it has been drawn.
+/// Kinds: 0 call, 1 sleep, 2 free time, 3 a meal or a trip, 4 a payment.
+static float4 dialColour(float2 at, float2 size, float2 tilt, float2 lamp, float theme, float now, float hand, float drawn, float lap, float lapGlow, LIST marks, int count PRINT_ARG) {
+    float reach = 1.13f, eyeZ = 7.0f;
+    float2 uv = float2((at.x / size.x * 2.0f - 1.0f) * reach, (1.0f - at.y / size.y * 2.0f) * reach);
+    float px = 2.0f * reach / min(size.x, size.y);
+
+    // Turn the eye instead of the dial.
+    float cx = cos(tilt.x), sx = sin(tilt.x), cy = cos(tilt.y), sy = sin(tilt.y);
+    #define TURN(v) float3(cy * (v).x - sy * (cx * (v).z - sx * (v).y), cx * (v).y + sx * (v).z, sy * (v).x + cy * (cx * (v).z - sx * (v).y))
+    float3 ro0 = float3(0.0f, 0.0f, eyeZ), rd0 = normalize(float3(uv.x, uv.y, -eyeZ));
+    float3 ro = TURN(ro0), rd = TURN(rd0);
+    float3 la0 = normalize(float3(-0.55f + lamp.x, 0.62f + lamp.y, 0.95f)), lb0 = normalize(float3(0.60f + lamp.x, -0.58f + lamp.y, 0.90f)), lc0 = normalize(float3(0.95f + lamp.x, 0.80f + lamp.y, 0.55f));
+    float3 la = TURN(la0), lb = TURN(lb0), lc = TURN(lc0);
+
+    float t = (0.080f - ro.z) / rd.z, near = 10.0f;
+    bool hit = false;
+    float3 p = ro + rd * float3(t);
+    for (int i = 0; i < 26; i++) {
+        float d = solid(length(float2(p.x, p.y)), p.z);
+        near = min(near, d);
+        if (d < 0.0006f) { hit = true; break; }
+        if (p.z < -0.095f) break;
+        t += max(d, 0.0008f);
+        p = ro + rd * float3(t);
+    }
+    float cover = hit ? 1.0f : saturate(1.0f - near / px);
+
+    // The hand floats above everything.
+    float ha = (0.25f + now) * TAU;
+    float2 hd = float2(cos(ha), -sin(ha));
+    float3 q = ro + rd * float3((0.098f - ro.z) / rd.z);
+    float hs = segment(float2(q.x, q.y), hd * float2(0.640f), hd * float2(0.846f)) - 0.0145f;
+    float handOn = saturate(0.5f - hs / px) * hand;
+    float handGlow = exp(-max(hs, 0.0f) * 17.0f) * hand;
+
+    float r = length(float2(p.x, p.y));
+    float2 out2 = float2(p.x, p.y) / float2(max(r, 1e-4f));
+    float e = max(px * 0.7f, 0.0016f);
+    float nr = solid(r + e, p.z) - solid(r - e, p.z), nz = solid(r, p.z + e) - solid(r, p.z - e);
+    float nl = max(sqrt(nr * nr + nz * nz), 1e-6f); nr /= nl; nz /= nl;
+    float3 n = float3(out2.x * nr, out2.y * nr, nz), eye = -rd, along = float3(-out2.y, out2.x, 0.0f);
+    float3 bounce = reflect(rd, n);
+    float part = fract(atan2(-p.y, p.x) / TAU - 0.25f + 1.0f);   // midnight at the bottom, round by way of the left
+
+    // Turned metal on the bezel
+    float fine = saturate(1.0f - px * 260.0f);   // the turning marks fade out before they could shimmer
+    float grain = 0.94f + fine * (0.035f * sin(r * 611.0f) + 0.03f * sin(r * 947.0f + 1.3f) + 0.035f * sin(r * 283.0f + 0.4f));
+    float3 shine = float3(1.0f, 0.985f, 0.96f) * float3(wedge(along, la, eye, 44.0f) * 0.74f) + float3(0.70f, 0.82f, 1.0f) * float3(wedge(along, lb, eye, 60.0f) * 0.34f) + float3(1.0f, 0.93f, 0.85f) * float3(wedge(along, lc, eye, 130.0f) * 0.30f);
+    float3 metal = mix(float3(0.021f, 0.022f, 0.0255f), float3(0.60f, 0.61f, 0.635f), theme) + shine * float3(grain * mix(0.62f, 0.36f, theme));
+    // Polished edges
+    float3 polished = room(bounce, la, lb, lc, 1.0f, theme) * mix(float3(0.80f, 0.82f, 0.86f), float3(0.95f, 0.955f, 0.97f), theme);
+    // The black parts: satin on the slope and the face, glossier in the channel
+    float fres = 0.05f + 0.60f * pow(1.0f - saturate(dot(n, eye)), 4.0f);
+    float3 satin = room(normalize(mix(bounce, n, 0.35f)), la, lb, lc, 0.0f, 0.0f) * float3(0.013f);
+    float3 slope = mix(float3(0.0056f, 0.0060f, 0.0072f), float3(0.80f, 0.808f, 0.825f), theme) + satin * float3(mix(1.0f, 0.4f, theme));
+    float3 face = mix(float3(0.0058f, 0.0062f, 0.0074f), float3(0.905f, 0.91f, 0.922f), theme) + satin * float3(mix(1.35f, 0.35f, theme));
+    float2 poolA = float2(p.x, p.y) - float2(la.x, la.y) * float2(0.62f), poolB = float2(p.x, p.y) - float2(lb.x, lb.y) * float2(0.66f);
+    face += (float3(0.030f, 0.0300f, 0.0295f) * float3(exp(-dot(poolA, poolA) * 7.0f)) + float3(0.0085f, 0.0110f, 0.0155f) * float3(exp(-dot(poolB, poolB) * 8.0f))) * float3(1.0f - theme);
+    float3 pit = mix(float3(0.0030f, 0.0032f, 0.0040f), float3(0.60f, 0.612f, 0.64f), theme) + room(bounce, la, lb, lc, 0.35f, theme) * float3(fres * mix(0.95f, 0.16f, theme));
+    float walls = smoothstep(0.640f, 0.672f, r) * (1.0f - smoothstep(0.772f, 0.806f, r));
+    pit *= float3(mix(0.55f, 1.0f, walls));
+
+    float edgeIn = smoothstep(0.858f, 0.864f, r) * (1.0f - smoothstep(0.873f, 0.878f, r)), edgeOut = smoothstep(0.970f, 0.976f, r);
+    float3 c = mix(face, pit, smoothstep(0.634f, 0.644f, r));
+    c = mix(c, slope, smoothstep(0.800f, 0.808f, r));
+    c = mix(c, metal, smoothstep(0.872f, 0.878f, r));
+    c = mix(c, polished, max(edgeIn * 0.85f, edgeOut));
+    c = mix(c, c * float3(0.55f), smoothstep(0.622f, 0.634f, r) * (1.0f - smoothstep(0.634f, 0.642f, r)));
+
+    // Light that runs once round the rim
+    float gone = abs(fract(part - lap + 0.5f) - 0.5f);
+    float run = exp(-gone * gone * 420.0f) * lapGlow;
+    c += float3(0.95f, 0.97f, 1.0f) * float3(run * (smoothstep(0.86f, 0.90f, r) * 0.9f + smoothstep(0.64f, 0.70f, r) * 0.05f));
+
+    // Printed numerals and ticks, revealed round the dial
+    float4 ink = PRINTED(float2(p.x, p.y));
+    float inkOn = ink.w * smoothstep(0.876f, 0.882f, r) * saturate((drawn - (part > 0.96f ? part - 1.0f : part)) * 40.0f);
+    c = mix(c, mix(float3(0.80f, 0.81f, 0.835f), float3(0.030f, 0.032f, 0.038f), theme) * float3(1.0f + run * 0.8f), inkOn);
+
+    // What happened, and what is coming
+    float gap = r - CHANNEL;
+    float inPit = smoothstep(0.640f, 0.650f, r) * (1.0f - smoothstep(0.794f, 0.806f, r));
+    float done = saturate(0.5f + (now - part) * TAU * r / px);
+    c += mix(float3(0.0075f, 0.0079f, 0.0092f), float3(-0.05f, -0.05f, -0.045f), theme) * float3(done * smoothstep(0.0f, 0.10f, part) * inPit * drawn);
+    float3 light = mix(float3(1.0f, 0.995f, 0.985f), float3(0.018f, 0.020f, 0.025f), theme), night = mix(float3(0.20f, 0.30f, 0.46f), float3(0.24f, 0.33f, 0.46f), theme);
+    float3 glow = float3(0.0f);
+    for (int i = 0; i + 4 < count; i += 5) {
+        float from = marks[i], to = mix(from, marks[i + 1], marks[i + 4]), kind = marks[i + 2], power = marks[i + 3];
+        if (marks[i + 4] <= 0.001f) continue;
+        float mid = (from + to) * 0.5f, half1 = (to - from) * 0.5f;
+        float off = abs(fract(part - mid + 0.5f) - 0.5f);
+        float ends = (off - half1) * TAU * r;
+        if (kind < 1.5f) {
+            float deep = kind < 0.5f ? 0.050f : 0.036f, corner = 0.007f;
+            float2 d2 = float2(max(ends + corner, 0.0f), max(abs(gap) - deep + corner, 0.0f));
+            float d = length(d2) + min(max(ends + corner, abs(gap) - deep + corner), 0.0f) - corner;
+            float on = saturate(0.5f - d / px);
+            float3 tint = kind < 0.5f ? light : night;
+            float shade = 0.86f + 0.14f * smoothstep(-deep, deep, gap);
+            c = mix(c, tint * float3(shade), on * power);
+            glow += tint * float3((kind < 0.5f ? 0.30f : 0.10f) * exp(-max(d, 0.0f) * 26.0f) * power * power * (1.0f - on));
+        } else if (kind < 2.5f) {
+            float step1 = 0.052f / (TAU * CHANNEL), local = fract((part - from) / step1) - 0.5f;
+            float d = length(float2(local * 0.052f, gap)) - 0.0088f;
+            c = mix(c, light, saturate(0.5f - d / px) * saturate(0.5f - ends / 0.01f) * power * 0.72f);
+        } else {
+            float d = length(float2((off) * TAU * r, gap));
+            float on = kind < 3.5f ? saturate(0.5f - (abs(d - 0.022f) - 0.0062f) / px) : saturate(0.5f - (d - 0.0105f) / px);
+            c = mix(c, light, on * power);
+        }
+    }
+    c += glow * float3((1.0f - theme) * smoothstep(0.52f, 0.66f, r) * (1.0f - smoothstep(0.84f, 0.90f, r) * 0.75f));
+
+    // The hand, its shadow and its light
+    float2 shadowAt = float2(p.x, p.y) + float2(la.x, la.y) * float2(-0.055f);
+    float under = segment(shadowAt, hd * float2(0.640f), hd * float2(0.846f)) - 0.012f;
+    c *= float3(1.0f - 0.50f * hand * exp(-max(under, 0.0f) * 46.0f) * mix(1.0f, 0.55f, theme));
+    float3 orange = float3(1.0f, 0.145f, 0.024f);
+    c += orange * float3(handGlow * mix(0.24f, 0.07f, theme));
+    float roundness = saturate(1.0f - pow(saturate((hs + 0.0145f) / 0.0145f), 2.0f) * 0.38f);
+    c = mix(c, orange * float3(roundness * 1.12f), handOn);
+    cover = max(cover, handOn);
+
+    // Gentle film response, then to screen values
+    c = max(c.x, max(c.y, c.z)) > 0.0f ? float3(max(c.x, 0.0f), max(c.y, 0.0f), max(c.z, 0.0f)) : float3(0.0f);
+    float peak = max(c.x, max(c.y, c.z));
+    float soft = peak > 0.72f ? 0.72f + 0.28f * (1.0f - exp(-(peak - 0.72f) / 0.28f)) : peak;
+    if (peak > 0.0f) c = c * float3(soft / peak);
+    #define SRGB(v) ((v) <= 0.0031308f ? (v) * 12.92f : 1.055f * pow((v), 1.0f / 2.4f) - 0.055f)
+    c = float3(SRGB(c.x), SRGB(c.y), SRGB(c.z));
+    return float4(c * float3(cover), cover);
+}
+
+// Seven turned metal rods, one for each day of the week, standing on black glass.
+
+constant float GAP = 0.47f;
+
+/// Distance to the column nearest to p, and to the neighbour on the side the ray is heading.
+static float column(float3 p, int i, LIST heights) {
+    if (i < 0 || i > 6) return 1e3f;
+    float h = max(heights[i], 0.02f) * 0.5f, x = p.x - (float(i) - 3.0f) * GAP;
+    float2 q = float2(length(float2(x, p.z)) - 0.152f, abs(p.y - h) - h) + float2(0.018f);
+    return length(float2(max(q.x, 0.0f), max(q.y, 0.0f))) + min(max(q.x, q.y), 0.0f) - 0.018f;
+}
+static float columns(float3 p, float way, LIST heights) {
+    float f = floor(p.x / GAP + 3.5f); int i = int(clamp(f, 0.0f, 6.0f));
+    return min(column(p, i, heights), column(p, way > 0.0f ? i + 1 : i - 1, heights));
+}
+static float3 columnColour(float3 p, float3 rd, float3 la, float3 lb, float theme, float picked, float today, float glow, LIST heights) {
+    float e = 0.0016f;
+    float3 n = normalize(float3(columns(p + float3(e, 0, 0), 1, heights) - columns(p - float3(e, 0, 0), -1, heights), columns(p + float3(0, e, 0), rd.x, heights) - columns(p - float3(0, e, 0), rd.x, heights), columns(p + float3(0, 0, e), rd.x, heights) - columns(p - float3(0, 0, e), rd.x, heights)));
+    int i = int(clamp(floor(p.x / GAP + 3.5f), 0.0f, 6.0f));
+    float h = heights[i], top = smoothstep(0.55f, 0.95f, n.y), on = saturate(1.0f - abs(float(i) - picked)), isToday = abs(float(i) - today) < 0.5f ? 1.0f : 0.0f;
+    float3 eye = -rd, bounce = reflect(rd, n);
+    float x = p.x - (float(i) - 3.0f) * GAP, side = 1.0f - top, lift = 0.30f + 0.70f * smoothstep(-0.1f, 1.45f, p.y);
+    // Down the side, each lamp is a tall narrow stripe. On the cap it is a wedge, as on the dial.
+    float2 round1 = normalize(float2(n.x, n.z) + float2(1e-4f)), toA = normalize(float2(la.x + eye.x, la.z + eye.z)), toB = normalize(float2(lb.x + eye.x, lb.z + eye.z)), toC = normalize(float2(-0.92f + eye.x * 0.4f, 0.10f + eye.z * 0.4f));
+    float sa = pow(saturate(dot(round1, toA)), 90.0f), sb = pow(saturate(dot(round1, toB)), 160.0f), sc = pow(saturate(dot(round1, toC)), 70.0f), rim = pow(1.0f - saturate(dot(n, eye)), 3.0f);
+    float3 along = normalize(float3(-p.z, 0.0f, x) + float3(1e-4f)), ha = normalize(la + eye), hb = normalize(lb + eye);
+    float wa = pow(max(1.0f - dot(along, ha) * dot(along, ha), 0.0f), 30.0f), wb = pow(max(1.0f - dot(along, hb) * dot(along, hb), 0.0f), 44.0f);
+    float3 warm = float3(1.0f, 0.985f, 0.96f), cool = float3(0.70f, 0.82f, 1.0f);
+    float3 c = mix(float3(0.0125f, 0.0133f, 0.0155f), float3(0.46f, 0.47f, 0.495f), theme) * float3(0.6f + 0.4f * lift);
+    c += (warm * float3(sa * 0.62f) + cool * float3(sb * 0.26f) + warm * float3(sc * 0.10f) + cool * float3(rim * 0.075f)) * float3(side * lift * mix(1.0f, 0.62f, theme));
+    c += (warm * float3(wa * 0.34f + 0.02f) + cool * float3(wb * 0.16f)) * float3(top * mix(1.0f, 0.75f, theme));
+    float lip = smoothstep(0.12f, 0.5f, n.y) * (1.0f - smoothstep(0.62f, 0.94f, n.y));
+    c += warm * float3(lip * (0.16f + 0.34f * saturate(dot(bounce, la))));
+    // The picked day lights up from its cap downwards. Today's light is orange.
+    float3 tint = mix(mix(float3(1.0f, 0.99f, 0.97f), float3(0.02f, 0.022f, 0.028f), theme), float3(1.0f, 0.145f, 0.024f), isToday);
+    float lamp = max(on, isToday * mix(0.62f, 0.94f, theme)) * glow;
+    c = mix(c, tint, top * lamp * 0.96f);
+    c = mix(c, tint, side * lamp * mix(0.62f, 0.80f, theme) * exp(-max(h - 0.02f - p.y, 0.0f) * 7.0f));
+    return c;
+}
+/// Sends one ray and gives back the colour it meets, with how much of the pixel it covers.
+static float4 trace(float3 ro, float3 rd, float far1, int steps, float px, float3 la, float3 lb, float theme, float picked, float today, float glow, LIST heights) {
+    // Straight to the box that holds all seven
+    float3 lo = (float3(-1.62f, 0.0f, -0.16f) - ro) / rd, hi = (float3(1.62f, 1.66f, 0.16f) - ro) / rd;
+    float t0 = max(max(min(lo.x, hi.x), min(lo.y, hi.y)), min(lo.z, hi.z)), t1 = min(min(max(lo.x, hi.x), max(lo.y, hi.y)), max(lo.z, hi.z));
+    if (t1 < max(t0, 0.0f)) return float4(0.0f, 0.0f, 0.0f, 0.0f);
+    float t = max(t0, 0.0f), near = 10.0f; t1 = min(t1, far1);
+    for (int i = 0; i < steps && t < t1 + 0.01f; i++) {
+        float3 p = ro + rd * float3(t);
+        float d = columns(p, rd.x, heights);
+        near = min(near, d);
+        if (d < 0.0007f) return float4(columnColour(p, rd, la, lb, theme, picked, today, glow, heights), 1.0f);
+        t += max(d * 0.96f, 0.0009f);
+    }
+    float cover = saturate(1.0f - near / px);
+    if (cover > 0.0f) return float4(mix(float3(0.10f, 0.105f, 0.12f), float3(0.62f), theme), cover * 0.8f);
+    return float4(0.0f, 0.0f, 0.0f, 0.0f);
+}
+static float4 barsColour(float2 at, float2 size, float2 turn, float2 lamp, float theme, float picked, float today, float glow, LIST heights) {
+    float w = size.x / size.y;
+    float2 uv = float2((at.x / size.x * 2.0f - 1.0f) * w, 1.0f - at.y / size.y * 2.0f);
+    float px = 2.0f / size.y * 1.09f;
+    // The eye goes round the columns, a little above them. The app uses the same sums to place the labels.
+    float yaw = turn.x, pitch = 0.20f + turn.y, dist = 7.4f, zoom = 7.4f / 1.09f;
+    float3 fwd = float3(-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch)), right = float3(cos(yaw), 0.0f, -sin(yaw));
+    float3 up = float3(-sin(yaw) * sin(pitch), cos(pitch), -cos(yaw) * sin(pitch));
+    float3 ro = float3(0.0f, 0.70f, 0.0f) - fwd * float3(dist), rd = normalize(fwd * float3(zoom) + right * float3(uv.x) + up * float3(uv.y));
+    float3 la = normalize(float3(-0.62f + lamp.x, 0.75f + lamp.y, 0.80f)), lb = normalize(float3(0.80f + lamp.x, 0.20f + lamp.y, 0.55f));
+
+    float4 hit = trace(ro, rd, 1e3f, 70, px, la, lb, theme, picked, today, glow, heights);
+    float3 c = hit.w > 0.0f ? float3(hit.x, hit.y, hit.z) : float3(0.0f);
+    float cover = hit.w;
+    if (cover < 0.99f && rd.y < 0.0f) {
+        // Black glass: a dim copy underneath that fades with depth
+        float3 f = ro + rd * float3(-ro.y / rd.y);
+        float4 under = trace(f + float3(0.0f, 0.0004f, 0.0f), float3(rd.x, -rd.y, rd.z), 1e3f, 34, px, la, lb, theme, picked, today, glow, heights);
+        float deep = under.w * mix(0.30f, 0.22f, theme) * smoothstep(1.0f, 0.10f, abs(f.z) * 1.3f);
+        float3 u = float3(under.x, under.y, under.z);
+        c = mix(u * float3(deep), c, cover); cover = cover + (1.0f - cover) * deep * 0.9f;
+    } else c = c * float3(cover);
+    float peak = max(c.x, max(c.y, c.z)), soft = peak > 0.72f ? 0.72f + 0.28f * (1.0f - exp(-(peak - 0.72f) / 0.28f)) : peak;
+    if (peak > 0.0f) c = c * float3(soft / peak);
+    #ifndef SRGB
+    #define SRGB(v) ((v) <= 0.0031308f ? (v) * 12.92f : 1.055f * pow((v), 1.0f / 2.4f) - 0.055f)
+    #endif
+    c = float3(SRGB(max(c.x, 0.0f)), SRGB(max(c.y, 0.0f)), SRGB(max(c.z, 0.0f)));
+    cover = saturate(cover);
+    return float4(float3(min(c.x, cover), min(c.y, cover), min(c.z, cover)), cover);
+}
+
+// One triangle that covers everything.
+struct Corner { float4 at [[position]]; };
+vertex Corner corners(uint i [[vertex_id]]) {
+    Corner c;
+    c.at = float4(float2((i << 1) & 2, i & 2) * 2.0f - 1.0f, 0.0f, 1.0f);
+    return c;
+}
+fragment float4 dial(Corner c [[stage_in]], constant float *u [[buffer(0)]], LIST marks [[buffer(1)]], constant int &count [[buffer(2)]], texture2d<float> sheet [[texture(0)]]) {
+    return dialColour(float2(c.at.x, c.at.y), float2(u[0], u[1]), float2(u[2], u[3]), float2(u[4], u[5]), u[6], u[7], u[8], u[9], u[10], u[11], marks, count, sheet);
+}
+fragment float4 bars(Corner c [[stage_in]], constant float *u [[buffer(0)]], LIST heights [[buffer(1)]], constant int &count [[buffer(2)]]) {
+    return barsColour(float2(c.at.x, c.at.y), float2(u[0], u[1]), float2(u[2], u[3]), float2(u[4], u[5]), u[6], u[7], u[8], u[9], heights);
+}

@@ -2,7 +2,7 @@ import { estimateFood } from './food.ts';
 import { bsePrices, fundPrices, nsePrices, type Price } from './prices.ts';
 import { readSms, type Payment } from './sms/parse.ts';
 import { cleanMerchant, type Category, type Nature } from './sms/merchants.ts';
-import { addDays, DAY, HOUR, local } from './time.ts';
+import { addDays, DAY, dayAt, HOUR } from './time.ts';
 import { readTrip, type Trip } from './trips.ts';
 
 export interface PaymentRow {
@@ -85,7 +85,8 @@ const words = (s: string) => new Set(s.toLowerCase().replace(/[^a-z ]/g, ' ').sp
 export const appName = (name: string) => name.replace(/[\u200e\u200f\u202a-\u202e]/g, '').trim().replace(/^microsoft /i, '').replace(/^wa business$/i, 'WhatsApp Business');
 export const chatKey = (app: string, who: string) => `${app}|${who}`.toLowerCase();
 
-export interface Outcome { hub: Hub; said: string; changed: boolean }
+/** `quiet` marks a change that no screen shows, so the widgets needn't be drawn again. iOS allows them only so many updates a day. */
+export interface Outcome { hub: Hub; said: string; changed: boolean; quiet?: boolean }
 
 /** Reads a message from a bank or fund house. The message itself is never kept. */
 export function takeMessage(hub: Hub, message: string, now: number, tz: string): Outcome {
@@ -160,7 +161,7 @@ export type Action =
 
 export function act(hub: Hub, a: Action, now: number, tz: string): Outcome {
   const done = (changes: Partial<Hub>, said: string): Outcome => ({ hub: { ...hub, ...changes }, said, changed: true });
-  const today = local(now, tz).day;
+  const today = dayAt(now, tz);
   switch (a.do) {
     case 'meal': {
       const guess = a.kcal == null ? estimateFood(a.what) : null;
@@ -277,8 +278,17 @@ export function readHoldings(sheets: { name: string; rows: string[][] }[]): Hold
   return [...found.values()];
 }
 
-/** Drops what is no longer needed, so the file stays small. */
-export function tidy(hub: Hub, now: number, tz: string): Hub {
-  const today = local(now, tz).day;
-  return { ...hub, payments: hub.payments.filter((p) => p.at > now - 400 * DAY), meals: hub.meals.filter((m) => m.at > now - 90 * DAY), tasks: hub.tasks.filter((t) => !t.doneAt || t.doneAt > now - 12 * HOUR), bills: hub.bills.filter((b) => b.dueOn >= addDays(today, -40)), trips: hub.trips.filter((t) => t.day >= addDays(today, -1)), replies: hub.replies.filter((r) => !r.auto || r.at > now - 2 * DAY) };
+/** How long payments, meals and health stay in the file that everything reads. No screen looks back further than 45 days. */
+const KEEP = 62 * DAY;
+/** Keeps the file small, because a widget has little memory. What is too old to show moves to the history, one line each. */
+export function tidy(hub: Hub, now: number, tz: string): { hub: Hub; old: string[] } {
+  const today = dayAt(now, tz);
+  const since = now - KEEP;
+  const oldDays = Object.entries(hub.health).filter(([day]) => day < dayAt(since, tz));
+  const old = [...hub.payments.filter((p) => p.at <= since).map((payment) => ({ payment })), ...hub.meals.filter((m) => m.at <= since).map((meal) => ({ meal })), ...oldDays.map(([day, { steps, sleep, energy, exercise }]) => ({ health: { day, steps, sleep, energy, exercise } }))];
+  return { old: old.map((row) => JSON.stringify(row)), hub: { ...hub,
+    payments: hub.payments.filter((p) => p.at > since), meals: hub.meals.filter((m) => m.at > since),
+    health: oldDays.length ? Object.fromEntries(Object.entries(hub.health).filter(([day]) => day >= dayAt(since, tz))) : hub.health,
+    tasks: hub.tasks.filter((t) => !t.doneAt || t.doneAt > now - 12 * HOUR), bills: hub.bills.filter((b) => b.dueOn >= addDays(today, -40)),
+    trips: hub.trips.filter((t) => t.day >= addDays(today, -1)), replies: hub.replies.filter((r) => !r.auto || r.at > now - 2 * DAY) } };
 }

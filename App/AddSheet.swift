@@ -43,23 +43,23 @@ struct AddSheet: View {
                 VStack(spacing: 0) {
                     if kind == .cash {
                         HStack(spacing: 6) {
-                            Text("₹").foregroundStyle(Palette.quiet)
+                            Text("₹").foregroundStyle(Ink.quiet)
                             TextField("0", text: $amount).keyboardType(.decimalPad).focused($focus, equals: .amount).accessibilityLabel("Amount in rupees")
                         }
-                        .font(.system(size: 30, weight: .semibold, design: .rounded)).padding(16)
+                        .font(.figure(30)).padding(16)
                         Hairline(inset: 16)
                     }
                     TextField(kind.prompt, text: $text, axis: .vertical).lineLimit(kind == .message ? 4...8 : 1...4).font(.system(size: 18)).focused($focus, equals: .text).padding(16)
                 }
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(Ink.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 HStack(alignment: .firstTextBaseline) {
-                    Text(said ?? kind.note).font(.system(size: 14)).foregroundStyle(said == nil ? Palette.quiet : Palette.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(said ?? kind.note).font(.system(size: 14)).foregroundStyle(said == nil ? Ink.quiet : Ink.text).fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if kind == .message && text.isEmpty { PasteButton(payloadType: String.self) { found in Task { @MainActor in text = found.first ?? "" } }.buttonBorderShape(.capsule) }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(20).background(Palette.page)
+            .padding(20).background(PageGround())
             .navigationTitle("Add").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
@@ -83,6 +83,7 @@ struct AddSheet: View {
             case .message: said = Store.read(message: words)
             }
             hub.load()
+            hub.done += 1
             working = false
             // A message can turn out to hold nothing, so that answer stays up until it is read.
             if kind == .message { text = "" } else { try? await Task.sleep(for: .seconds(kind == .meal ? 1.4 : 0.5)); dismiss() }

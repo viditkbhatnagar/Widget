@@ -11,10 +11,10 @@ xcrun simctl install $D /tmp/LifeHubSim/Build/Products/Debug-iphonesimulator/Lif
 xcrun simctl status_bar $D override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 [ $# -eq 0 ] && set -- widgets widgets 12:20 light today today 10:05 light money money 12:20 light connect connect 12:20 light
 while [ $# -ge 4 ]; do
-  xcrun simctl ui $D appearance "$4"
+  [ "$4" = "$LOOK" ] || { xcrun simctl ui $D appearance "$4"; LOOK=$4; sleep 2; }
   xcrun simctl terminate $D $A >/dev/null 2>&1
-  SIMCTL_CHILD_LIFEHUB_SAMPLE=1 SIMCTL_CHILD_LIFEHUB_SHOT=$2 SIMCTL_CHILD_LIFEHUB_TIME=$3 xcrun simctl launch $D $A >/dev/null
-  sleep 3
+  SIMCTL_CHILD_LIFEHUB_FULL=$FULL SIMCTL_CHILD_LIFEHUB_SAMPLE=1 SIMCTL_CHILD_LIFEHUB_SHOT=$2 SIMCTL_CHILD_LIFEHUB_TIME=$3 xcrun simctl launch $D $A >/dev/null
+  sleep ${PAUSE:-3}
   xcrun simctl io $D screenshot "$1.png" >/dev/null 2>&1
   shift 4
 done

@@ -8,7 +8,7 @@ import SwiftUI
 
     var body: some Scene {
         WindowGroup {
-            Root().environment(hub).tint(Palette.accent)
+            Root().environment(hub).tint(Ink.text)
                 .onOpenURL { hub.open($0) }
                 .onReceive(NotificationCenter.default.publisher(for: OpenAddIntent.asked)) { _ in hub.openAskedFor() }
                 .onChange(of: phase, initial: true) { _, now in
@@ -24,7 +24,7 @@ import SwiftUI
     static func schedule() {
         let request = BGAppRefreshTaskRequest(identifier: refresh)
         request.earliestBeginDate = .now.addingTimeInterval(30 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        Task { try? await BGTaskScheduler.shared.submitTaskRequest(request) }
     }
 }
 
@@ -34,8 +34,13 @@ import SwiftUI
     /// The setup page that is open on the Connect tab.
     var setup: [String] = []
     var adding: AddKind?
+    /// The part of the day that is open on the Today tab.
+    var areas: [String] = []
     var notice: String?
-    private var refreshing = false
+    /// True while things are being read again. The dial shows it.
+    private(set) var busy = false
+    /// Goes up each time something is added, so the dial can mark it.
+    var done = 0
 
     func load() { screen = Store.screen() }
 
@@ -45,14 +50,15 @@ import SwiftUI
         return said
     }
     func refresh(force: Bool = false) async {
-        guard !refreshing, !Store.isSample else { return }
-        refreshing = true
-        defer { refreshing = false }
+        guard !busy, !Store.isSample else { return }
+        busy = true
+        defer { busy = false }
         await PlaceFinder.shared.update()
         await Refresh.everything(force: force)
         load()
     }
     func connect(_ id: String) { tab = "connect"; setup = [id] }
+    func show(_ area: String) { if ["expenses", "investments"].contains(area) { tab = "money" } else { tab = "today"; areas = [area] } }
 
     func openAskedFor() {
         guard let kind = Store.defaults.string(forKey: "adding") else { return }
@@ -63,6 +69,7 @@ import SwiftUI
         if url.isFileURL { importHoldings(url); return }
         guard url.scheme == "lifehub" else { return }
         if url.host() == "add" { adding = AddKind(rawValue: url.lastPathComponent) ?? .meal }
+        if url.host() == "area" { show(url.lastPathComponent) }
     }
     func importHoldings(_ url: URL) {
         let allowed = url.startAccessingSecurityScopedResource()
@@ -90,16 +97,18 @@ struct Root: View {
     private var tabs: some View {
         @Bindable var hub = hub
         return TabView(selection: $hub.tab) {
-            Tab("Today", systemImage: "sun.horizon.fill", value: "today") { TodayPage() }
-            Tab("Money", systemImage: "indianrupeesign.circle.fill", value: "money") { MoneyPage() }
-            Tab("Connect", systemImage: "point.3.connected.trianglepath.dotted", value: "connect") { ConnectPage() }
+            Tab("Today", systemImage: "circle.dotted.circle", value: "today") { TodayPage() }
+            Tab("Money", systemImage: "indianrupeesign", value: "money") { MoneyPage() }
+            Tab("Connect", systemImage: "switch.2", value: "connect") { ConnectPage() }
         }
         .sheet(item: $hub.adding) { AddSheet(kind: $0) }
         .alert(hub.notice ?? "", isPresented: Binding(get: { hub.notice != nil }, set: { if !$0 { hub.notice = nil } })) { Button("OK") {} }
         #if DEBUG
         .onAppear {
+            // The widgets show the same moment
+            Store.defaults.set(ProcessInfo.processInfo.environment["LIFEHUB_TIME"], forKey: "time"); Store.reloadWidgets()
             let shot = (ProcessInfo.processInfo.environment["LIFEHUB_SHOT"] ?? "").split(separator: "/").map(String.init)
-            if let page = shot.first { if page == "add" { hub.adding = AddKind(rawValue: shot.last ?? "") } else { hub.tab = page; hub.setup = Array(shot.dropFirst()) } }
+            if let page = shot.first { if page == "add" { hub.adding = AddKind(rawValue: shot.last ?? "") } else if page == "today", shot.count > 1 { hub.show(shot[1]) } else { hub.tab = page; hub.setup = Array(shot.dropFirst()) } }
         }
         #endif
     }
@@ -111,18 +120,18 @@ struct Gallery: View {
     var body: some View {
         if let s = Store.screen() {
             ScrollView {
-                VStack(spacing: 16) {
-                    LargeHubView(screen: s).frame(width: 364, height: 382).background { parts(s, WidgetLayout.largeSky) }.tile()
-                    MediumHubView(screen: s).frame(width: 364, height: 170).background { parts(s, WidgetLayout.mediumSky) }.tile()
-                    HStack(spacing: 24) { SmallHubView(screen: s).frame(width: 170, height: 170).background(SkyView(now: s.strip.now)).tile(); QuickAddView().frame(width: 170, height: 170).background(Palette.card).tile() }
-                    TodoHubView(screen: s, rows: 3).frame(width: 364, height: 170).background(Palette.card).tile()
+                VStack(spacing: 18) {
+                    if ProcessInfo.processInfo.environment["LIFEHUB_FULL"] == "1" { FullHubView(screen: s).tile(364, 594) }
+                    LargeHubView(screen: s).tile(364, 382)
+                    MediumHubView(screen: s).tile(364, 170)
+                    HStack(spacing: 24) { SmallHubView(screen: s).tile(170, 170); QuickAddView().tile(170, 170) }
+                    TodoHubView(screen: s, rows: 3).padding(16).tile(364, 170)
                 }
                 .padding(.vertical, 12).frame(maxWidth: .infinity)
             }
-            .background(Color.pair(0xB9C3D4, 0x2B3140))
+            .background(LinearGradient(colors: [.pair(0xC9D3DF, 0x3A4453), .pair(0x9FB0C3, 0x1B212B)], startPoint: .top, endPoint: .bottom))
         }
     }
-    private func parts(_ s: HubScreen, _ part: CGFloat) -> some View { GeometryReader { g in VStack(spacing: 0) { SkyView(now: s.strip.now).frame(height: g.size.height * part); Palette.card } } }
 }
-private extension View { func tile() -> some View { clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous)) } }
+private extension View { func tile(_ w: CGFloat, _ h: CGFloat) -> some View { frame(width: w, height: h).background { WidgetGround() }.clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous)) } }
 #endif

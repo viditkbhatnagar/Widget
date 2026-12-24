@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { act, emptyHub, takeMessage, type Hub } from '../src/hub.ts';
 import { look } from '../src/look.ts';
-import { takeNotification } from '../src/notifications.ts';
+import { takeNotification, takeText } from '../src/notifications.ts';
 import { at } from '../src/time.ts';
 
 const tz = 'Asia/Kolkata';
@@ -29,7 +29,7 @@ describe('who is waiting', () => {
     let hub = notice(owner, 'Microsoft Teams', 'Ravi Kumar', 'please review the doc').hub;
     hub = notice(hub, 'Outlook', 'Meera Shah', 'Hi Asha, sharing the updated deck', 'Deck for Monday').hub;
     hub = notice(hub, 'Gmail', 'Sam Lee', 'Following up on this', 'Contract').hub;
-    expect(look(hub, now, tz).tiles[1]).toMatchObject({ value: '3 waiting', note: '1 Teams, 1 Outlook' });
+    expect(look(hub, now, tz).tiles[1]).toMatchObject({ figure: '3', unit: 'waiting', note: '1 Teams, 1 Outlook' });
   });
   it('leaves out groups unless they mention the owner', () => {
     expect(notice(owner, 'WhatsApp', 'Ravi', 'lunch?', 'Office friends').hub.replies).toHaveLength(0);
@@ -74,6 +74,39 @@ describe('who is waiting', () => {
   it('reads a booking or a bank text that arrives as a notification', () => {
     expect(notice(owner, 'IndiGo', 'Booking confirmed', 'Your IndiGo booking is confirmed. PNR: X1Y2Z3, 6E 2134 DEL-PNQ on 28 Dec 26 at 07:40 hrs.').hub.trips).toHaveLength(1);
     expect(notice(owner, 'Messages', 'VM-HDFCBK', 'Sent Rs.240.00 From HDFC Bank A/C *1234 To BLINKIT On 24/12/26 Ref 700000000001').hub.payments).toHaveLength(1);
+  });
+});
+
+it('asks for the widgets to be drawn again only when there is something new to show', () => {
+  const quiet = (hub: Hub, title: string, text: string, subtitle = '') => !!notice(hub, 'WhatsApp', title, text, subtitle).quiet;
+  expect(quiet(owner, 'Ravi', 'Hi')).toBe(false);
+  const hub = notice(owner, 'WhatsApp', 'Ravi', 'Hi').hub;
+  expect(quiet(hub, 'Ravi', 'I am home')).toBe(true);
+  expect(quiet(hub, 'Ravi', 'Can you call?')).toBe(false);
+  expect(quiet(owner, 'Ravi', 'lunch', 'Office friends')).toBe(true);
+  expect(takeText(owner, 'Your bill is ready', 'AD-AIRTEL-S', now, tz)).toMatchObject({ changed: true, quiet: true });
+});
+
+describe('texts and who sent them', () => {
+  const paid = 'Sent Rs.240.00 From HDFC Bank A/C *1234 To BLINKIT On 24/12/26 Ref 700000000001';
+  const text = (sender: string | null, message = paid) => takeText(owner, message, sender, now, tz).hub;
+  it('believes banks, short codes and messages shared by hand', () => {
+    for (const sender of ['VM-HDFCBK', 'AD-HDFCBK-S', 'JX-HDFCBK-T', 'HDFCBK', 'HDFC Bank', '567678', '', null]) expect(text(sender).payments, String(sender)).toHaveLength(1);
+  });
+  it('doesn’t believe a phone number that claims to be a bank, or a promotion', () => {
+    for (const sender of ['+91 98765 43210', '9876543210', 'VM-HDFCBK-P']) expect(text(sender).payments, sender).toHaveLength(0);
+  });
+  it('notes a saved contact who writes a text, and keeps none of the words', () => {
+    const hub = text('Mum', 'Call me when you are home');
+    expect(hub.replies).toMatchObject([{ who: 'Mum', app: 'Messages', text: '', auto: { asks: true } }]);
+    expect(text('MUM', 'Call me when you are home').replies).toHaveLength(1);
+    expect(text('Mum').payments).toHaveLength(0);
+    expect(JSON.stringify(hub)).not.toMatch(/home/);
+  });
+  it('remembers only that a text arrived when there is nothing in it', () => {
+    const hub = text('AD-AIRTEL-S', '482913 is your one-time password for sign in');
+    expect(hub).toEqual({ ...owner, seen: { 'app:Messages': now } });
+    expect(takeText(owner, 'hello', null, now, tz).changed).toBe(false);
   });
 });
 

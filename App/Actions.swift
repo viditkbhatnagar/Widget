@@ -7,13 +7,14 @@ import FoundationModels
     @Guide(description: "Total protein of everything listed, in grams", .range(0...250)) var protein: Int
 }
 
-/// Logs a meal and estimates it with Apple's model on the phone, or with a small built-in food table.
+/// Logs a meal. The built-in food table is the more accurate one, so Apple's model on the phone estimates only what isn't in it.
 enum Meals {
     static func log(_ what: String) async -> String {
         var action: [String: Any] = ["do": "meal", "what": what]
-        if case .available = SystemLanguageModel.default.availability {
+        if !Store.knows(meal: what), case .available = SystemLanguageModel.default.availability {
             let session = LanguageModelSession(instructions: "Estimate the energy and protein of a meal from a short description. Assume ordinary Indian home or restaurant portions unless amounts are given. Give a realistic middle estimate.")
-            if let guess = try? await session.respond(to: what, generating: MealGuess.self).content, guess.kcal > 0 {
+            // Greedy, so the same meal always gets the same figure
+            if let guess = try? await session.respond(to: what, generating: MealGuess.self, options: GenerationOptions(sampling: .greedy)).content, guess.kcal > 0 {
                 action["kcal"] = guess.kcal
                 action["protein"] = guess.protein
             }
@@ -24,12 +25,13 @@ enum Meals {
 
 struct ReadMessageIntent: AppIntent {
     static let title: LocalizedStringResource = "Read Message"
-    static let description = IntentDescription("Reads a payment, bill, SIP or booking from a text message. The message stays on this iPhone and isn’t kept.")
+    static let description = IntentDescription("Notes a payment, bill, SIP or booking from a text message. The message stays on this iPhone and isn’t kept.")
     @Parameter(title: "Message") var message: String?
-    static var parameterSummary: some ParameterSummary { Summary("Read \(\.$message)") }
+    @Parameter(title: "Sender") var sender: String?
+    static var parameterSummary: some ParameterSummary { Summary("Read \(\.$message) from \(\.$sender)") }
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         guard let message, !message.isEmpty else { return .result(value: "No message") }
-        return .result(value: Store.read(message: message))
+        return .result(value: Store.read(message: message, from: sender ?? ""))
     }
 }
 

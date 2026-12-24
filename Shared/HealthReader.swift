@@ -1,10 +1,10 @@
 import Foundation
 import HealthKit
 
-/// Reads steps, movement and sleep from Apple Health. Never writes to it.
+/// Reads steps and sleep from Apple Health. Never writes to it.
 enum HealthReader {
     static let store = HKHealthStore()
-    private static let types: Set<HKObjectType> = [HKQuantityType(.stepCount), HKQuantityType(.activeEnergyBurned), HKQuantityType(.appleExerciseTime), HKCategoryType(.sleepAnalysis)]
+    private static let types: Set<HKObjectType> = [HKQuantityType(.stepCount), HKCategoryType(.sleepAnalysis)]
 
     static func ask() async -> Bool {
         guard HKHealthStore.isHealthDataAvailable() else { return false }
@@ -18,15 +18,11 @@ enum HealthReader {
         guard isOn else { return }
         let calendar = Calendar.current
         let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: .now))!
-        async let steps = totals(.stepCount, .count(), from: start)
-        async let energy = totals(.activeEnergyBurned, .kilocalorie(), from: start)
-        async let exercise = totals(.appleExerciseTime, .minute(), from: start)
+        async let counted = steps(from: start)
         async let nights = sleep(from: start)
-        let (s, e, x, n) = await (steps, energy, exercise, nights)
+        let (s, n) = await (counted, nights)
         var result: [String: [String: Any]] = [:]
         for (day, value) in s { result[day, default: [:]]["steps"] = value }
-        for (day, value) in e { result[day, default: [:]]["energy"] = value }
-        for (day, value) in x { result[day, default: [:]]["exercise"] = value }
         for (day, parts) in n {
             result[day, default: [:]]["sleep"] = Int(parts.reduce(0) { $0 + $1.duration } / 60)
             result[day, default: [:]]["night"] = parts.map { [$0.start.milliseconds, $0.end.milliseconds] }
@@ -40,13 +36,14 @@ enum HealthReader {
         return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
     }
 
-    private static func totals(_ id: HKQuantityTypeIdentifier, _ unit: HKUnit, from start: Date) async -> [String: Int] {
-        let samples = HKSamplePredicate.quantitySample(type: HKQuantityType(id), predicate: HKQuery.predicateForSamples(withStart: start, end: .now))
+    /// The day's total, counted once where a watch and a phone both recorded it.
+    private static func steps(from start: Date) async -> [String: Int] {
+        let samples = HKSamplePredicate.quantitySample(type: HKQuantityType(.stepCount), predicate: HKQuery.predicateForSamples(withStart: start, end: .now))
         let query = HKStatisticsCollectionQueryDescriptor(predicate: samples, options: .cumulativeSum, anchorDate: start, intervalComponents: DateComponents(day: 1))
         guard let result = try? await query.result(for: store) else { return [:] }
         var found: [String: Int] = [:]
         result.enumerateStatistics(from: start, to: .now) { day, _ in
-            if let sum = day.sumQuantity()?.doubleValue(for: unit), sum > 0 { found[key(day.startDate)] = Int(sum) }
+            if let sum = day.sumQuantity()?.doubleValue(for: .count()), sum > 0 { found[key(day.startDate)] = Int(sum) }
         }
         return found
     }

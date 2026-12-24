@@ -2,7 +2,7 @@ import type { Hub, PaymentRow } from './hub.ts';
 import { inr, percent, plural } from './money.ts';
 import { longestGap, RULES, signals, type Area, type Coming, type Day, type Root } from './rules.ts';
 import { CATEGORY_NAMES, type Category } from './sms/merchants.ts';
-import { addDays, at, clock, DAY, daysBetween, HOUR, hoursMinutes, local, MINUTE, monday, monthName, shortDay, weekdayName, when } from './time.ts';
+import { addDays, at, clock, DAY, dayAt, daysBetween, HOUR, hoursMinutes, local, MINUTE, monday, monthName, shortDay, weekdayName, when } from './time.ts';
 
 /** The next date a monthly SIP goes out. Days past the end of a month fall on its last day. */
 export function nextMonthly(dayOfMonth: number, today: string): string {
@@ -46,7 +46,7 @@ function doubles(list: PaymentRow[], now: number): Day['doubles'] {
 
 /** Food paid for in the last three hours, with no meal logged from just before it. */
 function unlogged(hub: Hub, now: number): Day['unlogged'] {
-  const p = hub.payments.filter((x) => x.nature === 'spend' && (x.category === 'food_order' || x.category === 'eating_out') && x.amount >= 8000 && now - x.at > 20 * MINUTE && now - x.at < 3 * HOUR).at(-1);
+  const p = hub.payments.filter((x) => x.nature === 'spend' && ((x.category === 'food_order' && x.amount >= 8_000) || (x.category === 'eating_out' && x.amount >= 20_000)) && now - x.at > 20 * MINUTE && now - x.at < 3 * HOUR).at(-1);
   return p && !hub.meals.some((m) => m.at > p.at - 45 * MINUTE) ? { merchant: p.merchant, at: p.at } : null;
 }
 
@@ -54,7 +54,7 @@ export function buildDay(hub: Hub, now: number, tz: string): Day {
   const here = local(now, tz);
   const today = here.day;
   const week = monday(today);
-  const dayOf = (ms: number) => local(ms, tz).day;
+  const dayOf = (ms: number) => dayAt(ms, tz);
   const spent = hub.payments.filter(counted).map((p) => ({ p, day: dayOf(p.at) }));
   const between = (a: string, b: string) => spent.reduce((s, x) => (x.day >= a && x.day <= b ? s + signed(x.p) : s), 0);
   const first = spent[0]?.day;
@@ -94,13 +94,16 @@ const icon = (p: PaymentRow) => (p.nature === 'investment' ? 'investment' : p.na
 const natureNote: Partial<Record<PaymentRow['nature'], string>> = { investment: 'Investing, not counted', card_payment: 'Card bill, not counted', own_transfer: 'Your own transfer, not counted', income: 'Money in', cash: 'Cash taken out, not counted', refund: 'Refund' };
 const amountText = (p: PaymentRow) => `${p.out ? '' : '+'}${p.currency === 'INR' ? inr(p.amount, p.amount < 10_000_00) : `${p.currency} ${(p.amount / 100).toFixed(2)}`}`;
 
+/** The first sentence says it, and the rest explains it. */
+const split = (text: string) => { const m = /^(.+?[.!?]”?) (?=[A-Z“])(.+)$/.exec(text); return { lead: (m?.[1] ?? text).replace(/\.$/, ''), more: m?.[2] ?? null }; };
+
 export type Screen = ReturnType<typeof look>;
 /** Everything the app and its widgets show, already in words. A brief one leaves out the long lists. */
 export function look(hub: Hub, now: number, tz: string, brief = false) {
   const day = buildDay(hub, now, tz);
   const { today } = day;
   const midnight = at(today, '00:00', tz);
-  const dayOf = (ms: number) => local(ms, tz).day;
+  const dayOf = (ms: number) => dayAt(ms, tz);
   const place = (ms: number) => Math.max(0, Math.min(1, (ms - midnight) / DAY));
   const found = signals(day, hub.settings.off);
   const calls = day.calls.filter((c) => dayOf(c.start) === today);
@@ -117,14 +120,17 @@ export function look(hub: Hub, now: number, tz: string, brief = false) {
   const todayRows = hub.payments.filter((p) => dayOf(p.at) === today);
   const sip = day.coming.find((c) => c.kind === 'sip');
 
-  const tiles: { area: Area; label: string; value: string; note: string }[] = [
-    { area: 'work', label: 'Work', value: left.length ? `${plural(left.length, 'call')} left` : calls.length ? 'Calls done' : 'No calls',
+  /** Each part of the day as one figure and a word or two, with a longer line for the app. */
+  const count = (n: number, one: string, many: string) => ({ figure: String(n), unit: n === 1 ? one : many });
+  const waitingIn = [...apps].map(([a, n]) => (apps.size > 1 ? `${n} ${a}` : a)).slice(0, 2).join(', ');
+  const tiles: { area: Area; label: string; figure: string; unit: string; note: string }[] = [
+    { area: 'work', label: 'Work', ...(left.length ? count(left.length, 'call left', 'calls left') : calls.length ? { figure: 'Done', unit: 'with calls' } : { figure: '0', unit: 'calls' }),
       note: late ? `${late} overdue${day.work.length === 1 ? ` in ${day.work[0]!.name}` : ''}` : due ? `${due} due today` : left[0] ? `Next at ${clock(Math.max(left[0].start, midnight), tz)}` : day.tasks.length ? plural(day.tasks.length, 'task') : 'Nothing due' },
-    { area: 'messages', label: 'Replies', value: day.waiting.length ? `${day.waiting.length} waiting` : 'None waiting', note: [...apps].map(([a, n]) => (apps.size > 1 ? `${n} ${a}` : a)).slice(0, 2).join(', ') || 'Share a chat to add one' },
-    { area: 'expenses', label: 'Expenses', value: `${inr(total(todayRows))} today`, note: `${inr(day.week)} this week` },
-    { area: 'food', label: 'Food', value: kcal ? `${kcal.toLocaleString('en-IN')} kcal` : meals.length ? plural(meals.length, 'meal') : 'No meals yet', note: day.orders ? `Ordered in ${day.orders === 1 ? 'once' : `${day.orders} times`} this week` : meals.length ? `${plural(meals.length, 'meal')} so far` : 'Tap + to log one' },
-    { area: 'health', label: 'Health', value: day.steps === null ? 'No steps yet' : `${day.steps.toLocaleString('en-IN')} steps`, note: day.sleep === null ? (day.air?.aqi ? `Air quality ${day.air.aqi}` : 'No sleep recorded') : `Slept ${hoursMinutes(day.sleep)}` },
-    { area: 'investments', label: 'Investments', value: !w ? 'Not added' : w.percent === null ? (showAmounts && w.value ? inr(w.value) : 'Prices tonight') : percent(w.percent), note: !w ? 'Import from Zerodha' : sip ? `SIP ${when(sip.dueOn, today)}` : w.day ? `On ${shortDay(w.day)}` : 'Waiting for prices' },
+    { area: 'messages', label: 'Messages', ...count(day.waiting.length, 'waiting', 'waiting'), note: waitingIn || 'No one is waiting' },
+    { area: 'expenses', label: 'Spending', figure: inr(total(todayRows)), unit: 'today', note: `${inr(day.week)} this week` },
+    { area: 'food', label: 'Food', ...(kcal ? { figure: kcal.toLocaleString('en-IN'), unit: 'kcal' } : count(meals.length, 'meal', 'meals')), note: day.orders ? `${plural(day.orders, 'order')} this week` : meals.length ? `${plural(meals.length, 'meal')} so far` : 'Nothing logged yet' },
+    { area: 'health', label: 'Health', figure: day.steps === null ? '–' : day.steps.toLocaleString('en-IN'), unit: 'steps', note: day.sleep === null ? (day.air?.aqi ? `Air quality ${day.air.aqi}` : 'No sleep recorded') : `Slept ${hoursMinutes(day.sleep)}` },
+    { area: 'investments', label: 'Investments', figure: !w ? '–' : w.percent === null ? (showAmounts && w.value ? inr(w.value) : '–') : percent(w.percent), unit: !w ? 'not added' : w.day ? `on ${shortDay(w.day)}` : 'no prices yet', note: !w ? 'Import from Zerodha' : sip ? `SIP ${when(sip.dueOn, today)}` : showAmounts ? inr(w.value) : 'Up to date' },
   ];
 
   const night = hub.health[today]?.night ?? [];
@@ -156,11 +162,28 @@ export function look(hub: Hub, now: number, tz: string, brief = false) {
   return {
     weekday: weekdayName(today), date: String(Number(today.slice(8))), month: monthName(today), updated: clock(now, tz), hour: day.hour,
     headline: empty ? 'Connect a few things and your day shows up here.' : found[0]?.text ?? quietText,
+    ...split(empty ? 'Your day shows up here. Connect a few things to start.' : found[0]?.text ?? quietText),
     roots: (found[0]?.roots ?? []) as Root[],
     alert: found[1] && found[1].weight >= 50 ? found[1].text : null,
     alertRoots: (found[1] && found[1].weight >= 50 ? found[1].roots : []) as Root[],
-    signals: found.map((s) => ({ id: s.id, text: s.text, roots: s.roots, area: s.area })),
+    signals: found.map((s) => ({ id: s.id, text: s.text, ...split(s.text), roots: s.roots, area: s.area })),
     tiles, strip, empty,
+    /** What each part of the dial stands for, for when a finger moves over it. */
+    moments: brief ? [] : [
+      ...strip.sleep.map((x) => ({ ...x, title: 'Asleep', note: day.sleep === null ? '' : hoursMinutes(day.sleep) })),
+      ...calls.map((c) => ({ from: place(c.start), to: place(c.end), title: c.title, note: `${clock(c.start, tz)} – ${clock(c.end, tz)}` })),
+      ...hub.trips.filter((t) => t.day === today && t.start).map((t) => ({ from: place(t.start!), to: place(t.start!), title: t.title, note: 'Leaves' })),
+      ...meals.map((m) => ({ from: place(m.at), to: place(m.at), title: m.what, note: m.kcal ? `${m.kcal} kcal` : '' })),
+      ...todayRows.filter((p) => p.out && p.nature === 'spend').map((p) => ({ from: place(p.at), to: place(p.at), title: p.merchant, note: amountText(p) })),
+      ...(strip.free ? [{ ...strip.free, title: 'Free', note: '' }] : []),
+    ],
+    /** What the middle of the dial says: the next thing, or how the day stands. */
+    middle: ((): { big: string; small: string } => {
+      const n = left[0];
+      if (n) return n.start <= now ? { big: clock(n.end, tz), small: `${n.title} ends` } : { big: clock(n.start, tz), small: n.title };
+      const t = day.calls.find((c) => dayOf(c.start) === addDays(today, 1));
+      return t && day.hour >= 17 ? { big: clock(t.start, tz), small: 'Tomorrow' } : { big: String(Number(today.slice(8))), small: weekdayName(today) };
+    })(),
     next: left[0] ? { title: left[0].title, time: left[0].start <= now ? `Now, until ${clock(left[0].end, tz)}` : clock(left[0].start, tz) } : null,
     calls: calls.map((c) => ({ title: c.title, time: `${clock(c.start, tz)} – ${clock(c.end, tz)}`, calendar: c.calendar, past: c.end <= now, now: c.start <= now && c.end > now })),
     tomorrow: day.calls.filter((c) => dayOf(c.start) === addDays(today, 1)).map((c) => ({ title: c.title, time: clock(c.start, tz), calendar: c.calendar, past: false, now: false })),

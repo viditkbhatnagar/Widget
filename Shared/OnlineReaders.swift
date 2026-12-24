@@ -171,11 +171,17 @@ enum WorkTool: String, CaseIterable, Identifiable {
         case .trello:
             let answer = await Web.get("https://api.trello.com/1/members/me/cards?" + Web.query(["fields": "due,dueComplete", "key": saved["key"] ?? "", "token": token]))
             guard let answer, answer.status == 200, let cards = try? JSONDecoder().decode([Card].self, from: answer.data) else { return refused(answer?.status) }
-            due = cards.filter { $0.dueComplete != true }.map { $0.due.map { String($0.prefix(10)) } ?? NSNull() as Any }
+            due = cards.filter { $0.dueComplete != true }.map { $0.due.flatMap(Self.day) ?? NSNull() as Any }
         }
         if given != nil { Keychain.save(saved, as: rawValue) }
         Store.act(["do": "work", "id": rawValue, "name": name, "noun": noun, "due": due], reload: false)
         return nil
+    }
+    /// Trello gives the moment in UTC. This is the day it falls on here.
+    private static func day(_ moment: String) -> String? {
+        guard let date = try? Date(moment, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) else { return nil }
+        let p = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!)
     }
     func disconnect() { Keychain.remove(rawValue); Store.act(["do": "work", "id": rawValue, "name": name, "noun": noun, "due": NSNull()]) }
 }

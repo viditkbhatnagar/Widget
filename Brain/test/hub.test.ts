@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { act, emptyHub, readHoldings, readUnits, takeMessage, takePrices, type Hub } from '../src/hub.ts';
+import * as brain from '../src/brain.ts';
+import { act, emptyHub, readHoldings, readUnits, takeMessage, takePrices, tidy, type Hub, type PaymentRow } from '../src/hub.ts';
+import { estimateFood } from '../src/food.ts';
 import { look, nextMonthly } from '../src/look.ts';
 import { sampleHub } from '../src/sample.ts';
 import { at } from '../src/time.ts';
@@ -13,6 +15,58 @@ const sms = (hub: Hub, text: string, when = now) => takeMessage(hub, text, when,
 const top = (hub: Hub, when = now) => look(hub, when, tz).signals[0];
 const call = (title: string, from: string, to: string, people: string[] = [], d = day) => ({ title, start: T(d, from), end: T(d, to), calendar: 'Work', people });
 const calendar = (hub: Hub, calls: ReturnType<typeof call>[], extra = {}) => act(hub, { do: 'calendar', calls, reminders: [], birthdays: [], ...extra }, now, tz).hub;
+
+describe('food', () => {
+  const kcal = (what: string) => estimateFood(what)?.kcal;
+  it('adds up what was named, in the amounts that were named', () => {
+    expect(estimateFood('2 rotis, dal and a bowl of curd')).toEqual({ kcal: 490, protein: 21, complete: true });
+    expect(kcal('rajma chawal')).toBe(470); expect(kcal('3 idlis with sambar and chutney')).toBe(400); expect(kcal('half plate chole bhature')).toBe(300);
+  });
+  it('counts a filled dish once', () => { expect(kcal('paneer roll')).toBe(380); expect(kcal('2 chicken sandwiches')).toBe(600); expect(kcal('veg fried rice')).toBe(350); expect(kcal('black coffee')).toBe(10); });
+  it('says when there is something it doesn’t know', () => {
+    for (const what of ['2 samosas and masala chai', 'poha', 'egg curry with 2 parathas', 'dal chawal', '1 glass buttermilk']) expect(estimateFood(what)?.complete, what).toBe(true);
+    for (const what of ['ramen bowl with chicken', 'dal and quinoa', 'avocado toast']) expect(estimateFood(what)?.complete, what).toBe(false);
+    expect(estimateFood('tiramisu')).toBeNull(); expect(brain.knowsMeal('tiramisu')).toBe('false'); expect(brain.knowsMeal('2 idlis')).toBe('true');
+  });
+});
+
+describe('a widget’s next hours', () => {
+  it('changes when a call starts and ends, and when the day turns', () => {
+    const hub = calendar(emptyHub(), [call('Planning', '16:00', '16:45'), call('Too late', '23:30', '23:50')]);
+    const times = brain.turns(hub, T(day, '15:10'), tz);
+    expect(times[0]).toBe(T(day, '15:10'));
+    expect(times).toContain(T(day, '16:00')); expect(times).toContain(T(day, '16:45')); expect(times).not.toContain(T(day, '23:30'));
+    expect(times).toEqual([...times].sort((a, b) => a - b)); expect(times.length).toBeLessThanOrEqual(18);
+    expect(brain.turns(hub, T(day, '21:00'), tz)).toContain(T('2026-12-25', '00:00'));
+    const line = JSON.parse(brain.timeline(JSON.stringify(hub), T(day, '15:10'), tz)) as { at: number; screen: { middle: { big: string; small: string } } }[];
+    expect(line[0]!.screen.middle).toEqual({ big: '4 pm', small: 'Planning' });
+    expect(line.find((x) => x.at === T(day, '16:00'))!.screen.middle).toEqual({ big: '4:45 pm', small: 'Planning ends' });
+  });
+});
+
+describe('a long history', () => {
+  const DAY = 86_400_000;
+  const row = (n: number): PaymentRow => ({ id: `p${n}`, at: now - n * DAY, out: true, amount: 10_000 + n, currency: 'INR', merchant: 'Swiggy', category: 'food_order', nature: 'spend', how: 'upi', account: '1234', bank: 'HDFC Bank' });
+  const hub: Hub = { ...emptyHub(), payments: Array.from({ length: 200 }, (_, n) => row(199 - n)), health: { '2026-12-24': { steps: 900 }, '2026-01-02': { steps: 4000, sleep: 400 } } };
+  it('moves what is too old to show out of the file, and loses none of it', () => {
+    const kept = tidy(hub, now, tz);
+    expect(kept.hub.payments).toHaveLength(62);
+    expect(kept.old).toHaveLength(200 - 62 + 1);
+    expect(kept.old.map((l) => JSON.parse(l)).filter((x) => x.payment).map((x) => x.payment.id).sort()).toEqual(hub.payments.slice(0, 138).map((p) => p.id).sort());
+    expect(Object.keys(kept.hub.health)).toEqual(['2026-12-24']);
+    expect(tidy(kept.hub, now, tz).old).toEqual([]);
+  });
+  it('shows the same before and after', () => {
+    const { counts: a, ...before } = look(hub, now, tz); const { counts: b, ...after } = look(tidy(hub, now, tz).hub, now, tz);
+    expect(after).toEqual(before);
+    expect([a.payments, b.payments]).toEqual([200, 62]);
+  });
+  it('hands the old rows to the app once, as lines', () => {
+    const answer = JSON.parse(brain.action(JSON.stringify(hub), JSON.stringify({ do: 'task', title: 'Post the parcel' }), now, tz));
+    expect(answer.old.trim().split('\n')).toHaveLength(139);
+    expect(JSON.parse(brain.action(answer.hub, JSON.stringify({ do: 'task', title: 'Call home' }), now, tz)).old).toBeNull();
+  });
+});
 
 describe('messages', () => {
   const blinkit = 'Sent Rs.240.00 From HDFC Bank A/C *1234 To BLINKIT On 24/12/26 Ref 700000000001';
@@ -162,6 +216,7 @@ it('works at every hour of the day, with nothing in it and with a full sample', 
     const s = look(hub, T(day, `${String(h).padStart(2, '0')}:20`), tz);
     expect(s.tiles).toHaveLength(6);
     expect(JSON.stringify(s)).not.toMatch(/undefined|NaN|\[object/);
-    for (const x of s.signals) expect(x.text.length, x.text).toBeLessThan(170);
+    for (const x of s.signals) { expect(x.text.length, x.text).toBeLessThan(170); expect(x.lead.length, x.lead).toBeLessThan(96); }
+    for (const x of s.tiles) expect(x.figure.length, x.figure).toBeLessThan(11);
   }
 });

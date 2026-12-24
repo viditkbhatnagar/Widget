@@ -2,10 +2,12 @@ import Foundation
 
 /// What brain.js works out for one moment, already in words.
 struct HubScreen: Codable, Equatable {
-    struct Signal: Codable, Equatable, Identifiable { let id, text: String; let roots: [String]; let area: String }
-    struct Tile: Codable, Equatable, Identifiable { let area, label, value, note: String; var id: String { area } }
+    struct Signal: Codable, Equatable, Identifiable { let id, text, lead: String; let more: String?; let roots: [String]; let area: String }
+    struct Tile: Codable, Equatable, Identifiable { let area, label, figure, unit, note: String; var id: String { area } }
+    struct Middle: Codable, Equatable { let big, small: String }
     struct Stretch: Codable, Equatable { let from, to: Double }
     struct Strip: Codable, Equatable { let now: Double; let sleep, calls: [Stretch]; let free: Stretch?; let meals, payments, trips: [Double] }
+    struct Moment: Codable, Equatable { let from, to: Double; let title, note: String }
     struct Next: Codable, Equatable { let title, time: String }
     struct Call: Codable, Equatable { let title, time, calendar: String; let past, now: Bool }
     struct Trip: Codable, Equatable, Identifiable { let id, kind, title, when, code: String }
@@ -42,13 +44,16 @@ struct HubScreen: Codable, Equatable {
 
     let weekday, date, month, updated: String
     let hour: Int
-    let headline: String
+    let headline, lead: String
+    let more: String?
+    let middle: Middle
     let roots: [String]
     let alert: String?
     let alertRoots: [String]
     let signals: [Signal]
     let tiles: [Tile]
     let strip: Strip
+    let moments: [Moment]
     let empty: Bool
     let next: Next?
     let calls, tomorrow: [Call]
