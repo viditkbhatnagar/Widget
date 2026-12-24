@@ -27,8 +27,7 @@ struct RodChart: View {
                     }
                     if rods.indices.contains(shown) {
                         Text(rods[shown].text).font(.figure(15)).foregroundStyle(rods[shown].today ? Ink.nowText : Ink.text).contentTransition(.numericText()).fixedSize()
-                            .padding(.horizontal, 9).padding(.vertical, 3).background(Ink.page.opacity(0.84), in: Capsule())
-                            .position(keep(f.spot((Double(shown) - 3) * 0.47, Double(f.heights[shown]), 0, in: g.size, down: -17), in: g.size)).opacity(f.glow)
+                            .position(caption(f, in: g.size)).opacity(f.glow)
                     }
                 }
             }
@@ -44,7 +43,14 @@ struct RodChart: View {
         .sensoryFeedback(.selection, trigger: picked)
         .accessibilityElement(children: .ignore).accessibilityLabel(rods.map { "\($0.label), \($0.text)" }.joined(separator: "; "))
     }
-    private func keep(_ p: CGPoint, in size: CGSize) -> CGPoint { CGPoint(x: min(max(p.x, 52), size.width - 52), y: max(p.y, 12)) }
+    /// Above the chosen rod, and above any neighbour the words would otherwise cover.
+    private func caption(_ f: RodMotion.Frame, in size: CGSize) -> CGPoint {
+        func top(_ i: Int, _ f: RodMotion.Frame) -> CGPoint { f.spot((Double(i) - 3) * 0.47, Double(f.heights[i]), 0, in: size, down: -15) }
+        func fit(_ x: CGFloat) -> CGFloat { min(max(x, half - 14), size.width + 14 - half) }
+        let half = CGFloat(rods[shown].text.count) * 5 + 5, resting = RodMotion.Frame(heights: f.heights), x = fit(top(shown, resting).x)
+        let under = rods.indices.filter { $0 == shown || abs(top($0, resting).x - x) < half + 20 }
+        return CGPoint(x: fit(top(shown, f).x), y: max(8, under.map { top($0, f).y }.min() ?? 8))
+    }
 }
 
 /// The same week without the 3D, for a phone that can't draw it.

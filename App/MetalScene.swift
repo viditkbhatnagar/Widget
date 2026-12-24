@@ -60,7 +60,7 @@ struct MetalScene: UIViewRepresentable {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
             buffer.present(drawable)
-            buffer.addCompletedHandler { done in let took = done.gpuEndTime - done.gpuStartTime; Task { @MainActor [weak self] in self?.weigh(took) } }
+            buffer.addCompletedHandler { [weak self] done in let took = done.gpuEndTime - done.gpuStartTime; Task { @MainActor in self?.weigh(took) } }
             buffer.commit()
         }
         private func weigh(_ took: Double) {

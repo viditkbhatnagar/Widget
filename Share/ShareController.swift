@@ -20,16 +20,15 @@ import UniformTypeIdentifiers
     private func sharedText() async -> String {
         for item in extensionContext?.inputItems as? [NSExtensionItem] ?? [] {
             for file in item.attachments ?? [] {
-                for type in [UTType.plainText, .text, .url] where file.hasItemConformingToTypeIdentifier(type.identifier) {
-                    let found = try? await file.loadItem(forTypeIdentifier: type.identifier)
-                    if let text = found as? String { return text }
-                    if let link = found as? URL { return link.isFileURL ? (try? String(contentsOf: link, encoding: .utf8)) ?? "" : link.absoluteString }
-                    if let data = found as? Data, let text = String(data: data, encoding: .utf8) { return text }
-                }
+                if file.canLoadObject(ofClass: String.self), let text = await load(String.self, from: file) { return text }
+                if file.canLoadObject(ofClass: URL.self), let link = await load(URL.self, from: file) { return link.isFileURL ? (try? String(contentsOf: link, encoding: .utf8)) ?? "" : link.absoluteString }
             }
             if let text = item.attributedContentText?.string, !text.isEmpty { return text }
         }
         return ""
+    }
+    private func load<T: _ObjectiveCBridgeable>(_ type: T.Type, from file: NSItemProvider) async -> T? where T._ObjectiveCType: NSItemProviderReading {
+        await withCheckedContinuation { done in _ = file.loadObject(ofClass: type) { found, _ in done.resume(returning: found) } }
     }
 }
 

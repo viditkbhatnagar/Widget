@@ -13,8 +13,8 @@ for d in json.load(open(sys.argv[1]))["result"]["devices"]:
 fi
 [ -z "$PHONE" ] && { echo "Connect your iPhone to this Mac and unlock it, then run this again."; exit 1; }
 
-# The ready-made shortcut lists the chat and work apps that are on this iPhone.
-# It is signed with your own Apple Account, so git ignores it.
+# The ready-made shortcut lists the chat and work apps that are on this iPhone. git ignores it.
+# It is signed on this Mac with your Apple Account. SIGN=anyone sends it to Apple to be signed instead.
 if [ ! -f App/Setup/LifeHub.shortcut ]; then
   TEAM=$(sed -n 's/.*DEVELOPMENT_TEAM = \([A-Z0-9]*\);.*/\1/p' LifeHub.xcodeproj/project.pbxproj | head -1)
   xcrun devicectl device info apps --device "$PHONE" --include-all-apps -q --json-output "$TMP/apps.json" >/dev/null
@@ -22,7 +22,7 @@ if [ ! -f App/Setup/LifeHub.shortcut ]; then
 print(" ".join(a["bundleIdentifier"] for a in json.load(open(sys.argv[1]))["result"]["apps"]))' "$TMP/apps.json" 2>/dev/null)
   mkdir -p App/Setup
   python3 Shortcut/build.py "$TEAM" "$TMP/LifeHub.shortcut" $APPS
-  shortcuts sign --mode people-who-know-me --input "$TMP/LifeHub.shortcut" --output App/Setup/LifeHub.shortcut 2>/dev/null \
+  shortcuts sign --mode "${SIGN:-people-who-know-me}" --input "$TMP/LifeHub.shortcut" --output App/Setup/LifeHub.shortcut 2>/dev/null \
     || echo "The ready-made shortcut couldn't be signed. LifeHub shows how to make it by hand instead."
 fi
 

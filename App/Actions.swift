@@ -14,7 +14,7 @@ enum Meals {
         if !Store.knows(meal: what), case .available = SystemLanguageModel.default.availability {
             let session = LanguageModelSession(instructions: "Estimate the energy and protein of a meal from a short description. Assume ordinary Indian home or restaurant portions unless amounts are given. Give a realistic middle estimate.")
             // Greedy, so the same meal always gets the same figure
-            if let guess = try? await session.respond(to: what, generating: MealGuess.self, options: GenerationOptions(sampling: .greedy)).content, guess.kcal > 0 {
+            if let guess = try? await session.respond(to: what, generating: MealGuess.self, options: GenerationOptions(samplingMode: .greedy)).content, guess.kcal > 0 {
                 action["kcal"] = guess.kcal
                 action["protein"] = guess.protein
             }

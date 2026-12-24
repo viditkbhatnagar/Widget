@@ -190,7 +190,7 @@ private struct MessagesSetup: View {
                 "Add **Read Message** from LifeHub. Set **Message** to Message, then **Content**. Set **Sender** to Message, then **Sender**.",
             ])
             Steps("Clearing what you’ve read", [
-                "Make a third with **Automation**, then **App**. Choose WhatsApp and Teams, and change **Opened** to **Closed**.",
+                "Make a third with **Automation**, then **App**. Choose WhatsApp, Teams and Messages, and change **Opened** to **Closed**.",
                 "Add **Mark App as Read** from LifeHub and set **App** to App.",
             ])
         }

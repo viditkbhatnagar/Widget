@@ -4,7 +4,7 @@ LifeHub is an iPhone app with Home Screen and Lock Screen widgets. It looks at y
 
 It all runs on the iPhone. There is no server and no account to make.
 
-<img src="Screenshots/home.png" width="240" alt="LifeHub widgets on the Home Screen"> <img src="Screenshots/lock.png" width="240" alt="LifeHub widgets on the Lock Screen"> <img src="Screenshots/today.png" width="240" alt="The Today page">
+<img src="Screenshots/home.png" width="240" alt="LifeHub widgets on the Home Screen"> <img src="Screenshots/lock.png" width="240" alt="LifeHub widgets on the Lock Screen"> <img src="Screenshots/today.png" width="240" alt="The Today page"> <img src="Screenshots/money.png" width="240" alt="The Money page"> <img src="Screenshots/health.png" width="240" alt="The Health page">
 
 The pictures show an invented day.
 
@@ -37,7 +37,7 @@ You need a Mac with Xcode 27 and an iPhone on iOS 27.
 
 With a free Apple account the app stops opening after 7 days. Run `sh install.sh` again to renew it. Your data stays.
 
-`install.sh` also makes the shortcut that hands over texts and notifications, for the chat and work apps on that iPhone. It is signed with your own Apple Account, so git ignores it. If it can't be signed, the app shows how to make it by hand.
+`install.sh` also makes the shortcut that hands over texts and notifications, for the chat and work apps on that iPhone. It is signed on your Mac with your Apple Account, so git ignores it. If that fails, `SIGN=anyone sh install.sh` sends the file to Apple to be signed, or you can make the shortcut by hand with the steps in the app.
 
 ## What is where
 

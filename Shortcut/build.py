@@ -59,9 +59,8 @@ def shortcut(team, installed):
         triggers.append(trigger("WFNotificationTrigger", SelectedApps=chat + work))
         note = {name: field("WFNotificationTrigger", prop) for name, prop in (("app", "App"), ("from", "Title"), ("subtitle", "Subtitle"), ("text", "Body"))}
         actions.append(action(team, "ReadNotificationIntent", **note))
-    if chat:
-        triggers.append(trigger("WFAppInFocusTrigger", WFSelectedApps=chat, WFAppState="closed"))
-        actions.append(action(team, "AppReadIntent", app=field("WFAppInFocusTrigger")))
+    triggers.append(trigger("WFAppInFocusTrigger", WFSelectedApps=chat + [app("com.apple.MobileSMS", "Messages")], WFAppState="closed"))
+    actions.append(action(team, "AppReadIntent", app=field("WFAppInFocusTrigger")))
     return {
         "WFWorkflowTriggers": triggers, "WFWorkflowActions": actions,
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 255, "WFWorkflowIconGlyphNumber": 59511},
